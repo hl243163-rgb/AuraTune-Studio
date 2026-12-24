@@ -302,6 +302,22 @@ export interface DeviceCatalog {
   has_virtual_cable: boolean;
 }
 
+export interface EndpointVolume {
+  id: string;
+  name: string;
+  volume_pct: number;
+  volume_db: number;
+  muted: boolean;
+  is_default: boolean;
+}
+
+export interface UiPreferences {
+  showRta: boolean;
+  showPhase: boolean;
+  showBandFill: boolean;
+  hideSilenceHint: boolean;
+}
+
 export interface SavedPreset {
   id: string;
   name: string;

@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 from backend.audio.engine import AudioEngineController
 from backend.audio.eq_apo import EqualizerApoManager
+from backend.audio.win_volume import list_render_endpoint_volumes, set_render_endpoint_volume
 from backend.autoeq.database import (
     export_equalizer_apo_text,
     export_portable_dac_json,
@@ -99,6 +100,16 @@ class AbxGuessRequest(BaseModel):
 class ApoSyncRequest(BaseModel):
     device_selector: str = "all"
     include_fir_wav: bool = False
+
+
+class EndpointVolumeRequest(BaseModel):
+    endpoint_id: str
+    volume_pct: Optional[int] = None
+    muted: Optional[bool] = None
+
+
+class OpenFolderRequest(BaseModel):
+    target: Literal["presets", "exports"] = "presets"
 
 
 def create_app() -> tuple[FastAPI, MasterDspEngine, AudioEngineController, EqualizerApoManager]:
@@ -371,6 +382,26 @@ def create_app() -> tuple[FastAPI, MasterDspEngine, AudioEngineController, Equal
             if sys.platform == "win32":
                 os.startfile("ms-settings:sound")  # type: ignore[attr-defined]
             return {"ok": True}
+        except Exception as exc:
+            return {"ok": False, "detail": str(exc)}
+
+    @app.get("/api/audio/endpoint-volumes")
+    def get_endpoint_volumes() -> list[dict]:
+        return list_render_endpoint_volumes()
+
+    @app.put("/api/audio/endpoint-volumes")
+    def put_endpoint_volume(req: EndpointVolumeRequest) -> list[dict]:
+        set_render_endpoint_volume(req.endpoint_id, volume_pct=req.volume_pct, muted=req.muted)
+        return list_render_endpoint_volumes()
+
+    @app.post("/api/system/open-folder")
+    def open_folder(req: OpenFolderRequest) -> dict:
+        folder = PRESETS_DIR if req.target == "presets" else eq_apo.export_dir
+        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            if sys.platform == "win32":
+                os.startfile(str(folder))  # type: ignore[attr-defined]
+            return {"ok": True, "path": str(folder)}
         except Exception as exc:
             return {"ok": False, "detail": str(exc)}
 

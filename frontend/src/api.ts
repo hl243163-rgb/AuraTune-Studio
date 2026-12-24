@@ -98,6 +98,17 @@ export const api = {
   stopAudio: () => req<AudioStatus>('/api/audio/stop', { method: 'POST' }),
   quickGlobalLoopback: () => req<AudioStatus>('/api/audio/quick-global', { method: 'POST' }),
   openWindowsSoundSettings: () => req<{ ok: boolean }>('/api/system/open-sound-settings', { method: 'POST' }),
+  getEndpointVolumes: () => req<any[]>('/api/audio/endpoint-volumes'),
+  setEndpointVolume: (endpoint_id: string, volume_pct?: number, muted?: boolean) =>
+    req<any[]>('/api/audio/endpoint-volumes', {
+      method: 'PUT',
+      body: JSON.stringify({ endpoint_id, volume_pct, muted }),
+    }),
+  openFolder: (target: 'presets' | 'exports') =>
+    req<{ ok: boolean; path?: string }>('/api/system/open-folder', {
+      method: 'POST',
+      body: JSON.stringify({ target }),
+    }),
   uploadTrack: (file: File) => {
     const fd = new FormData();
     fd.append('file', file);

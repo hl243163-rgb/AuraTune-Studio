@@ -8,7 +8,7 @@ import { EnhancementsPanel } from './components/EnhancementsPanel';
 import { FirPanel } from './components/FirPanel';
 import { PeqCanvas } from './components/PeqCanvas';
 import { RightMeters } from './components/RightMeters';
-import { RoutingModal } from './components/RoutingModal';
+import { SettingsModal, type SettingsSection } from './components/SettingsModal';
 import { StyleGalleryPanel } from './components/StyleGalleryPanel';
 import { TopBar } from './components/TopBar';
 import type {
@@ -21,7 +21,25 @@ import type {
   SavedPreset,
   TargetCurve,
   TelemetryFrame,
+  UiPreferences,
 } from './types';
+
+const DEFAULT_UI_PREFS: UiPreferences = {
+  showRta: true,
+  showPhase: false,
+  showBandFill: true,
+  hideSilenceHint: false,
+};
+
+function loadUiPrefs(): UiPreferences {
+  try {
+    const raw = localStorage.getItem('auratune_ui_prefs');
+    if (raw) return { ...DEFAULT_UI_PREFS, ...JSON.parse(raw) };
+  } catch {
+    /* ignore */
+  }
+  return DEFAULT_UI_PREFS;
+}
 
 type DeckTab = 'styles' | 'peq' | 'autoeq' | 'enhance' | 'fir' | 'audition';
 
@@ -34,10 +52,23 @@ export default function App() {
   const [presets, setPresets] = useState<SavedPreset[]>([]);
   const [autoEqOverlay, setAutoEqOverlay] = useState<AutoEqOverlay | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
-  const [modalTab, setModalTab] = useState<'routing' | 'apo' | 'export'>('routing');
+  const [modalSection, setModalSection] = useState<SettingsSection>('audio');
   const [toast, setToast] = useState<string | null>(null);
   const [hasHeardSignal, setHasHeardSignal] = useState(false);
   const [hintDismissed, setHintDismissed] = useState(false);
+  const [uiPrefs, setUiPrefs] = useState<UiPreferences>(loadUiPrefs);
+
+  const updateUiPrefs = useCallback((patch: Partial<UiPreferences>) => {
+    setUiPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem('auratune_ui_prefs', JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }, []);
 
   const telemetryRef = useRef<TelemetryFrame | null>(null);
   const [telemetryUi, setTelemetryUi] = useState<TelemetryFrame | null>(null);
@@ -257,8 +288,8 @@ export default function App() {
             else notify(`免驱全局调音已启动：请将 Windows 系统输出切到「${st.loopback_device_name}」`);
           }
         }}
-        onOpenRoutingModal={(t) => {
-          setModalTab(t);
+        onOpenSettings={(sec) => {
+          setModalSection(sec);
           setModalOpen(true);
         }}
         onLoadPreset={(preset) => {
@@ -289,6 +320,8 @@ export default function App() {
               telemetryRef={telemetryRef}
               autoEqOverlay={autoEqOverlay}
               bypass={state.bypass}
+              uiPrefs={uiPrefs}
+              onUpdateUiPrefs={updateUiPrefs}
               onSelectBand={setSelectedBandId}
               onUpdateBand={handleUpdateBand}
               onAddBandAt={handleAddBandAt}
@@ -297,6 +330,7 @@ export default function App() {
             {audio.running &&
               !hasHeardSignal &&
               !hintDismissed &&
+              !uiPrefs.hideSilenceHint &&
               !audio.capture_active &&
               (telemetryUi?.meters.rms_l_db ?? -100) < -58 &&
               (telemetryUi?.meters.rms_r_db ?? -100) < -58 && (
@@ -507,7 +541,7 @@ export default function App() {
                   onDeleteBand={handleDeleteBand}
                   onResetFlat={handleResetFlat}
                   onOpenImportModal={() => {
-                    setModalTab('export');
+                    setModalSection('export');
                     setModalOpen(true);
                   }}
                 />
@@ -592,15 +626,24 @@ export default function App() {
         />
       </main>
 
-      <RoutingModal
+      <SettingsModal
         open={modalOpen}
-        initialTab={modalTab}
+        initialSection={modalSection}
         audio={audio}
         eqApo={eq_apo}
+        activeProfile={activeProfile}
+        uiPrefs={uiPrefs}
         onClose={() => setModalOpen(false)}
         onAudioUpdated={(st) => setPayload((prev) => (prev ? { ...prev, audio: st } : prev))}
         onEqApoUpdated={(st) => setPayload((prev) => (prev ? { ...prev, eq_apo: st } : prev))}
         onStateReplaced={(fresh) => setPayload((prev) => (prev ? { ...prev, ...fresh } : fresh))}
+        onUpdatePeq={(patch, commit) =>
+          updateActiveProfile((p) => ({ ...p, peq: { ...p.peq, ...patch } }), commit)
+        }
+        onUpdateLimiter={(patch, commit) =>
+          updateActiveProfile((p) => ({ ...p, limiter: { ...p.limiter, ...patch } }), commit)
+        }
+        onUpdateUiPrefs={updateUiPrefs}
         onNotify={notify}
       />
 

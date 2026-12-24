@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Crosshair, Plus, Sparkles } from 'lucide-react';
-import type { AutoEqOverlay, PeqBand, PeqConfig, PeqResponse, TelemetryFrame } from '../types';
+import type { AutoEqOverlay, PeqBand, PeqConfig, PeqResponse, TelemetryFrame, UiPreferences } from '../types';
 
 interface PeqCanvasProps {
   peq: PeqConfig;
@@ -9,6 +9,8 @@ interface PeqCanvasProps {
   telemetryRef: React.MutableRefObject<TelemetryFrame | null>;
   autoEqOverlay: AutoEqOverlay | null;
   bypass: boolean;
+  uiPrefs: UiPreferences;
+  onUpdateUiPrefs: (patch: Partial<UiPreferences>) => void;
   onSelectBand: (id: string | null) => void;
   onUpdateBand: (id: string, patch: Partial<PeqBand>, commit?: boolean) => void;
   onAddBandAt: (freq: number, gain: number, filterType?: PeqBand['filter_type'], q?: number) => void;
@@ -45,6 +47,8 @@ export const PeqCanvas: React.FC<PeqCanvasProps> = ({
   telemetryRef,
   autoEqOverlay,
   bypass,
+  uiPrefs,
+  onUpdateUiPrefs,
   onSelectBand,
   onUpdateBand,
   onAddBandAt,
@@ -53,10 +57,10 @@ export const PeqCanvas: React.FC<PeqCanvasProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  const [showRta, setShowRta] = useState(true);
-  const [showPhase, setShowPhase] = useState(false);
+  const showRta = uiPrefs.showRta;
+  const showPhase = uiPrefs.showPhase;
+  const showBandFill = uiPrefs.showBandFill;
   const [showAutoEq, setShowAutoEq] = useState(true);
-  const [showBandFill, setShowBandFill] = useState(true);
 
   const [hoveredBandId, setHoveredBandId] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -599,21 +603,21 @@ export const PeqCanvas: React.FC<PeqCanvasProps> = ({
           <button
             type="button"
             className={`chip ${showRta ? 'on' : ''}`}
-            onClick={() => setShowRta((v) => !v)}
+            onClick={() => onUpdateUiPrefs({ showRta: !showRta })}
           >
             RTA 频谱
           </button>
           <button
             type="button"
             className={`chip ${showPhase ? 'on' : ''}`}
-            onClick={() => setShowPhase((v) => !v)}
+            onClick={() => onUpdateUiPrefs({ showPhase: !showPhase })}
           >
             相位曲线
           </button>
           <button
             type="button"
             className={`chip ${showBandFill ? 'on-gold' : ''}`}
-            onClick={() => setShowBandFill((v) => !v)}
+            onClick={() => onUpdateUiPrefs({ showBandFill: !showBandFill })}
           >
             单段包络
           </button>

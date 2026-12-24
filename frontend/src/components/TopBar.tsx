@@ -7,11 +7,12 @@ import {
   Play,
   Power,
   Save,
-  Settings2,
+  Settings,
   Square,
   Trash2,
 } from 'lucide-react';
 import type { AbxStatus, AudioStatus, DspMasterState, EqApoStatus, SavedPreset } from '../types';
+import type { SettingsSection } from './SettingsModal';
 
 interface TopBarProps {
   state: DspMasterState;
@@ -24,7 +25,7 @@ interface TopBarProps {
   onCopySlot: (src: 'A' | 'B', dst: 'A' | 'B') => void;
   onToggleAudioEngine: () => void;
   onQuickGlobalLoopback: () => void;
-  onOpenRoutingModal: (tab: 'routing' | 'apo' | 'export') => void;
+  onOpenSettings: (section: SettingsSection) => void;
   onLoadPreset: (preset: SavedPreset) => void;
   onSavePreset: (name: string) => void;
   onDeletePreset: (id: string) => void;
@@ -41,7 +42,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onCopySlot,
   onToggleAudioEngine,
   onQuickGlobalLoopback,
-  onOpenRoutingModal,
+  onOpenSettings,
   onLoadPreset,
   onSavePreset,
   onDeletePreset,
@@ -77,8 +78,8 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           className="status-pill"
           style={{ marginLeft: 8 }}
-          onClick={() => onOpenRoutingModal('routing')}
-          title="点击配置 Windows 音频设备、WASAPI 独占输出或系统全局桥接"
+          onClick={() => onOpenSettings('audio')}
+          title="点击打开设置中心：切换耳机、调节硬件音量或配置全电脑调音"
         >
           <span className={`status-dot ${audio.running ? 'live' : 'warn'}`} />
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -239,8 +240,8 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           className={`btn btn-sm ${audio.routing.eq_apo_auto_sync ? 'btn-active-emerald' : ''}`}
-          onClick={() => onOpenRoutingModal('apo')}
-          title="Equalizer APO 全局联动配置"
+          onClick={() => onOpenSettings('export')}
+          title="Equalizer APO 联动与导入导出"
         >
           <span className={`led ${eqApo.installed && audio.routing.eq_apo_auto_sync ? 'on-emerald' : ''}`} />
           APO
@@ -249,8 +250,8 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           className="btn btn-sm btn-cyan"
-          onClick={() => onOpenRoutingModal('export')}
-          title="导出 APO / Wavelet / 便携解码 PEQ / FIR WAV"
+          onClick={() => onOpenSettings('export')}
+          title="导出 APO / Wavelet / 小尾巴 JSON"
         >
           <Download size={12} />
           导出
@@ -258,12 +259,12 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <button
           type="button"
-          className="btn btn-sm"
-          onClick={() => onOpenRoutingModal('routing')}
-          title="音频设备与系统全局路由设置"
+          className="btn btn-sm btn-active-gold"
+          onClick={() => onOpenSettings('audio')}
+          title="打开设置中心（连接、音量、音质保护、界面偏好）"
         >
-          <Settings2 size={13} />
-          音频路由
+          <Settings size={13} />
+          设置
         </button>
       </div>
     </header>
