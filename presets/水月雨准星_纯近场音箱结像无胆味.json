@@ -1,0 +1,23 @@
+{
+  "name": "纯近场音箱结像 (无胆味 · 纯 BS2B)",
+  "category": "纯净 / 声场结像",
+  "description": "零胆味零修饰音色，仅启用标准 BS2B 交叉馈送 + 轻微顺滑高频，把入耳听感自然拉成眼前干净的监听音箱。",
+  "headphone_model": "Moondrop 准星 Position + 原道 NK1",
+  "target_name": "ief_neutral_bass",
+  "peq": {
+    "enabled": true,
+    "auto_preamp": true,
+    "auto_preamp_margin_db": 0.5,
+    "preamp_db": -2.2,
+    "bands": [
+      { "id": "b1", "enabled": true, "filter_type": "LSQ", "freq": 80.0, "gain": 1.5, "q": 0.71, "solo": false },
+      { "id": "b2", "enabled": true, "filter_type": "PK", "freq": 3100.0, "gain": -1.2, "q": 2.2, "solo": false },
+      { "id": "b3", "enabled": true, "filter_type": "PK", "freq": 8000.0, "gain": -1.8, "q": 4.0, "solo": false }
+    ]
+  },
+  "crossfeed": { "enabled": true, "preset": "default", "fcut": 700.0, "feed_db": 4.5 },
+  "tube": { "enabled": false, "drive": 0.0, "mix": 0.0, "bias": 0.35, "oversample": true },
+  "spatial": { "balance_db": 0.0, "delay_l_ms": 0.0, "delay_r_ms": 0.0, "stereo_width": 1.0, "mono": false, "swap_lr": false, "invert_l": false, "invert_r": false },
+  "fir": { "enabled": false, "ir_name": "", "ir_path": "", "mix": 1.0, "auto_gain": true, "gain_db": 0.0 },
+  "limiter": { "enabled": true, "ceiling_db": -0.3, "release_ms": 80.0 }
+}
