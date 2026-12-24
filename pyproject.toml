@@ -1,6 +1,6 @@
 [project]
 name = "auratune-hifi"
-version = "1.1.0"
+version = "1.2.0"
 description = "AuraTune Studio — Desktop 64-bit Hi-Fi Wired Headphone Tuning & Acoustic DSP Workstation"
 requires-python = ">=3.12"
 dependencies = [

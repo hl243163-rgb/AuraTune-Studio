@@ -20,7 +20,7 @@ uv run pyinstaller --clean --noconfirm auratune.spec
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller packaging failed" }
 
 Write-Host "[4/4] Creating portable ZIP release archive..." -ForegroundColor Cyan
-$ZipPath = "$Root\dist\AuraTuneStudio-v1.1.0-Windows-x64.zip"
+$ZipPath = "$Root\dist\AuraTuneStudio-v1.2.0-Windows-x64.zip"
 if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
 Compress-Archive -Path "$Root\dist\AuraTuneStudio" -DestinationPath $ZipPath -CompressionLevel Optimal
 

@@ -427,6 +427,8 @@ def create_app() -> tuple[FastAPI, MasterDspEngine, AudioEngineController, Equal
                 out.append({
                     "id": f.stem,
                     "name": data.get("name", f.stem),
+                    "category": data.get("category", ""),
+                    "description": data.get("description", ""),
                     "headphone_model": data.get("headphone_model", ""),
                     "profile": data,
                 })

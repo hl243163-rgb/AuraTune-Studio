@@ -10,7 +10,7 @@
 
 ## 直接下载成品软件（无需安装 Python / Node）
 
-1. 前往本仓库右侧 **[Releases](../../releases)** 页面，下载最新版 **`AuraTuneStudio-v1.1.0-Windows-x64.zip`**。
+1. 前往本仓库右侧 **[Releases](../../releases)** 页面，下载最新版 **`AuraTuneStudio-v1.2.0-Windows-x64.zip`**。
 2. 解压到任意目录后，直接双击 **`AuraTuneStudio.exe`** 即可运行（Windows 10/11 已自带 Edge WebView2 运行时，开箱即用）。
 
 ---

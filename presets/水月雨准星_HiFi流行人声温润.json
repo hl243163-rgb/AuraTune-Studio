@@ -1,5 +1,7 @@
 {
-  "name": "水月雨准星 · Hi-Fi 流行人声温润 (配原道NK1)",
+  "name": "Hi-Fi 流行人声温润",
+  "category": "流行 / 杂食",
+  "description": "补足 75Hz 极低频氛围下潜，微收 3k/8kHz 铝镁球顶亮刺，叠加轻度甲类胆味，人声饱满百听不厌。",
   "headphone_model": "Moondrop 准星 Position + 原道 NK1",
   "target_name": "harman_ie_2019",
   "peq": {

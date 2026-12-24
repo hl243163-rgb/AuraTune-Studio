@@ -1,5 +1,7 @@
 {
-  "name": "水月雨准星 · 宽松厅堂声场 (BS2B 器乐)",
+  "name": "宽松厅堂声场 (BS2B 器乐)",
+  "category": "器乐 / 轻音乐",
+  "description": "开启 Jan Meier 轻度交叉馈送消除入耳塞“头中效应”，柔化 3.1kHz 并延展极高频空气感，听感开阔松弛。",
   "headphone_model": "Moondrop 准星 Position + 原道 NK1",
   "target_name": "jm1_df_tilted",
   "peq": {

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AudioWaveform, Disc3, Flame, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { AudioWaveform, Disc3, Flame, Palette, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { api, createTelemetrySocket } from './api';
 import { AuditionPanel } from './components/AuditionPanel';
 import { AutoEqPanel } from './components/AutoEqPanel';
@@ -9,6 +9,7 @@ import { FirPanel } from './components/FirPanel';
 import { PeqCanvas } from './components/PeqCanvas';
 import { RightMeters } from './components/RightMeters';
 import { RoutingModal } from './components/RoutingModal';
+import { StyleGalleryPanel } from './components/StyleGalleryPanel';
 import { TopBar } from './components/TopBar';
 import type {
   AutoEqOverlay,
@@ -22,12 +23,12 @@ import type {
   TelemetryFrame,
 } from './types';
 
-type DeckTab = 'peq' | 'autoeq' | 'enhance' | 'fir' | 'audition';
+type DeckTab = 'styles' | 'peq' | 'autoeq' | 'enhance' | 'fir' | 'audition';
 
 export default function App() {
   const [payload, setPayload] = useState<FullAppPayload | null>(null);
   const [selectedBandId, setSelectedBandId] = useState<string | null>('b1');
-  const [activeTab, setActiveTab] = useState<DeckTab>('peq');
+  const [activeTab, setActiveTab] = useState<DeckTab>('styles');
   const [headphones, setHeadphones] = useState<HeadphoneEntry[]>([]);
   const [targets, setTargets] = useState<TargetCurve[]>([]);
   const [presets, setPresets] = useState<SavedPreset[]>([]);
@@ -345,6 +346,18 @@ export default function App() {
                 <button
                   type="button"
                   role="tab"
+                  aria-selected={activeTab === 'styles'}
+                  className={`deck-tab ${activeTab === 'styles' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('styles')}
+                >
+                  <span className="led on-gold" />
+                  <Palette size={13} />
+                  调音风格 ({presets.length})
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
                   aria-selected={activeTab === 'peq'}
                   className={`deck-tab ${activeTab === 'peq' ? 'active' : ''}`}
                   onClick={() => setActiveTab('peq')}
@@ -422,6 +435,39 @@ export default function App() {
             </div>
 
             <div className="deck-body scroller">
+              {activeTab === 'styles' && (
+                <StyleGalleryPanel
+                  presets={presets}
+                  activeSlot={state.active_slot}
+                  activeProfile={activeProfile}
+                  onApplyToSlot={(preset, slot) => {
+                    const key = slot === 'A' ? 'slot_a' : 'slot_b';
+                    const nextState: DspMasterState = {
+                      ...state,
+                      [key]: preset.profile,
+                    };
+                    pushMasterState(nextState, true);
+                    if (slot === state.active_slot) {
+                      setSelectedBandId(preset.profile.peq.bands[0]?.id ?? null);
+                      notify(`已无缝切换至「${preset.name}」`);
+                    } else {
+                      notify(`已将「${preset.name}」载入 Slot ${slot}，点顶部 Slot A/B 即可无缝盲听对比`);
+                    }
+                  }}
+                  onSaveCurrentAsStyle={async (name, category, description) => {
+                    const enriched: DspProfile = { ...activeProfile, name, category, description };
+                    await api.savePreset(name, enriched);
+                    setPresets(await api.listPresets());
+                    notify(`已将当前调音保存为新风格「${name}」`);
+                  }}
+                  onDeletePreset={async (id) => {
+                    await api.deletePreset(id);
+                    setPresets(await api.listPresets());
+                    notify('已删除该风格预设');
+                  }}
+                />
+              )}
+
               {activeTab === 'peq' && (
                 <BandStrip
                   peq={activeProfile.peq}

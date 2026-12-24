@@ -88,6 +88,8 @@ class LimiterConfig(BaseModel):
 
 class DspProfile(BaseModel):
     name: str = "Studio Reference"
+    category: str = ""
+    description: str = ""
     headphone_model: str = ""
     target_name: str = "harman_oe_2018"
     peq: PeqConfig = Field(default_factory=PeqConfig)

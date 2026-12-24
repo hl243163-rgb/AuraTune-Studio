@@ -1,5 +1,7 @@
 {
-  "name": "水月雨准星 · FPS 精准脚步声辨位",
+  "name": "FPS 精准脚步声辨位 (瓦 / CS / 三角洲)",
+  "category": "竞技 FPS",
+  "description": "收紧爆炸低频遮蔽，精准突出 240Hz 脚步基频与 2.6k~4.5kHz 换弹/踩点细节，压制 8.2kHz 枪声刺耳感。",
   "headphone_model": "Moondrop 准星 Position + 原道 NK1",
   "target_name": "ief_neutral_2023",
   "peq": {

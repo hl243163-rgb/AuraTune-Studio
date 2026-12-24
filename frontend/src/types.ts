@@ -61,6 +61,8 @@ export interface LimiterConfig {
 
 export interface DspProfile {
   name: string;
+  category?: string;
+  description?: string;
   headphone_model: string;
   target_name: string;
   peq: PeqConfig;
@@ -303,6 +305,8 @@ export interface DeviceCatalog {
 export interface SavedPreset {
   id: string;
   name: string;
+  category?: string;
+  description?: string;
   headphone_model: string;
   profile: DspProfile;
 }
