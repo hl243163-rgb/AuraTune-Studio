@@ -1,0 +1,59 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+    tags: ["android-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Run Kotlin DSP Unit Tests
+        working-directory: android
+        run: gradle testDebugUnitTest
+
+      - name: Build Signed Release APK
+        working-directory: android
+        run: |
+          keytool -genkeypair -v \
+            -keystore auratune-release.jks \
+            -storepass auratune2026 \
+            -keypass auratune2026 \
+            -alias auratune \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=AuraTune HiFi, OU=Acoustics, O=AuraTune, L=Shanghai, C=CN"
+          export AURATUNE_KEYSTORE_PATH="$(pwd)/auratune-release.jks"
+          gradle assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk AuraTune-Android-v1.0.0.apk
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AuraTune-Android-APK
+          path: android/AuraTune-Android-v1.0.0.apk
+
+      - name: Attach APK to GitHub Release (on android-v* tag)
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ github.ref_name }}" android/AuraTune-Android-v1.0.0.apk --clobber

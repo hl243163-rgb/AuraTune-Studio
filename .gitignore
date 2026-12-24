@@ -11,6 +11,12 @@ build/
 dist/
 *.zip
 *.exe
+*.apk
+*.jks
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
 
 # Frontend
 frontend/node_modules/
