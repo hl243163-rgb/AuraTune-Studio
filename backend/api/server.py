@@ -361,6 +361,19 @@ def create_app() -> tuple[FastAPI, MasterDspEngine, AudioEngineController, Equal
     def audio_stop() -> dict:
         return audio.stop()
 
+    @app.post("/api/audio/quick-global")
+    def audio_quick_global() -> dict:
+        return audio.enable_quick_global_loopback()
+
+    @app.post("/api/system/open-sound-settings")
+    def open_sound_settings() -> dict:
+        try:
+            if sys.platform == "win32":
+                os.startfile("ms-settings:sound")  # type: ignore[attr-defined]
+            return {"ok": True}
+        except Exception as exc:
+            return {"ok": False, "detail": str(exc)}
+
     @app.post("/api/player/upload")
     async def player_upload(file: UploadFile = File(...)) -> dict:
         raw = await file.read()

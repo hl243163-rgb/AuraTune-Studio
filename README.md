@@ -10,7 +10,7 @@
 
 ## 直接下载成品软件（无需安装 Python / Node）
 
-1. 前往本仓库右侧 **[Releases](../../releases)** 页面，下载最新版 **`AuraTuneStudio-v1.0.0-Windows-x64.zip`**。
+1. 前往本仓库右侧 **[Releases](../../releases)** 页面，下载最新版 **`AuraTuneStudio-v1.1.0-Windows-x64.zip`**。
 2. 解压到任意目录后，直接双击 **`AuraTuneStudio.exe`** 即可运行（Windows 10/11 已自带 Edge WebView2 运行时，开箱即用）。
 
 ---
@@ -36,10 +36,10 @@
    - 内置无损播放器（FLAC / WAV / AIFF / OGG / MP3）+ **免文件内置全频段 Hi-Fi 试音曲**。
    - 手动/自动对数正弦扫频 + 粉噪/白噪 + 同反相/左右声道测试，扫到齿音或耳道共振峰时**一键在当前 Hz 添加削峰滤波段**。
    - 完整 **Slot A / Slot B** 无缝对比与 **Blind ABX 盲听测试**（实时计算二项检验 `p-value`）。
-6. **双通路 Windows 音频路由 & 多平台导入导出**
-   - **模式 A（免驱直出）**：支持 **WASAPI 共享** 及 **WASAPI 独占 (Bit-Perfect)** 直连有线耳机 / USB DAC（如原道 NK1 等 CX31993 / CS43131 小尾巴）。
-   - **模式 B（系统全局调音）**：支持 **Equalizer APO 零延迟热同步**（可按设备名绑定并自动备份挂载 `config.txt`），以及配合 **VB-Cable** 的全套 64-bit 自定义 DSP 系统全局实时桥接。
-   - 一键导入/导出 **Equalizer APO `.txt`**、**Wavelet `GraphicEQ.txt`**、**Qudelix / FiiO / Roon `JSON`** 与 **FIR `.wav`**。
+6. **三模式 Windows 音频路由 & 多平台导入导出**
+   - **推荐 · 免装驱动全局调音 (Windows 原生 WASAPI Loopback)**：**无需安装 Equalizer APO 或 VB-Cable！** 自动利用系统已有的备用/虚拟输出口（如 `Steam Streaming Speakers` / `Nahimic VAD` / 板载 `Realtek`）实时捕获网易云音乐、QQ音乐、B站、浏览器、游戏全电脑声音，经全套 64-bit PEQ + BS2B + 胆味 + FIR 卷积 + 实时频谱后直出你的 USB DAC（如原道 NK1）！
+   - **独立无损直出模式**：内置 FLAC/WAV 播放与扫频发生器，支持 **WASAPI 共享** 及 **WASAPI 独占 (Bit-Perfect)**。
+   - **可选联动**：同样完整支持 **Equalizer APO 零延迟热同步** 与 **VB-Cable 桥接**，以及一键导入/导出 Equalizer APO `.txt`、Wavelet `GraphicEQ.txt`、Qudelix / FiiO / Roon `JSON` 与 FIR `.wav`。
 
 ---
 

@@ -71,11 +71,18 @@ def main() -> None:
         pass
 
     if not args.server:
-        # Warm-start WASAPI Shared audio stream to user's wired DAC (non-blocking, silent until played)
+        # Auto-arm Zero-Driver WASAPI Loopback Global Tuning if a safe secondary sink exists, else Player mode
         try:
-            audio.start()
+            st_lb = audio.enable_quick_global_loopback()
+            if not st_lb.get("running"):
+                audio.routing.mode = "player"
+                audio.start()
         except Exception:
-            pass
+            try:
+                audio.routing.mode = "player"
+                audio.start()
+            except Exception:
+                pass
 
     url = f"http://127.0.0.1:{port}/"
     health_url = f"http://127.0.0.1:{port}/api/health"

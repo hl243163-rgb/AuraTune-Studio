@@ -33,7 +33,7 @@ hiddenimports = [
 ]
 
 # Collect native audio DLLs & WebView2 binaries cleanly
-for pkg in ("_sounddevice_data", "_soundfile_data", "webview", "clr_loader", "pythonnet"):
+for pkg in ("_sounddevice_data", "_soundfile_data", "pyaudiowpatch", "webview", "clr_loader", "pythonnet"):
     try:
         d, b, h = collect_all(pkg)
         datas += d

@@ -145,9 +145,10 @@ export interface GeneratorState {
 }
 
 export interface AudioRoutingConfig {
-  mode: 'player' | 'bridge';
+  mode: 'player' | 'loopback' | 'bridge';
   output_device_id: number | null;
   input_device_id: number | null;
+  loopback_device_id: number | null;
   wasapi_exclusive: boolean;
   sample_rate: number;
   block_size: number;
@@ -170,13 +171,15 @@ export interface PlayerStatus {
 
 export interface AudioStatus {
   running: boolean;
-  mode: 'player' | 'bridge';
+  mode: 'player' | 'loopback' | 'bridge';
   routing: AudioRoutingConfig;
   actual_sample_rate: number;
   actual_block_size: number;
   actual_exclusive: boolean;
   output_device_name: string;
   input_device_name: string;
+  loopback_device_name?: string;
+  capture_active?: boolean;
   latency_ms: number;
   xrun_count: number;
   last_error: string;
@@ -278,10 +281,22 @@ export interface AudioDevice {
   is_default_in: boolean;
 }
 
+export interface LoopbackDevice {
+  id: number;
+  name: string;
+  clean_name: string;
+  channels: number;
+  default_sr: number;
+  is_virtual: boolean;
+  matches_output: boolean;
+}
+
 export interface DeviceCatalog {
   wasapi_available: boolean;
+  loopback_supported?: boolean;
   outputs: AudioDevice[];
   inputs: AudioDevice[];
+  loopbacks?: LoopbackDevice[];
   has_virtual_cable: boolean;
 }
 

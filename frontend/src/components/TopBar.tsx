@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Copy,
   Download,
+  Globe,
   Headphones,
   Play,
   Power,
@@ -22,6 +23,7 @@ interface TopBarProps {
   onSwitchSlot: (slot: 'A' | 'B') => void;
   onCopySlot: (src: 'A' | 'B', dst: 'A' | 'B') => void;
   onToggleAudioEngine: () => void;
+  onQuickGlobalLoopback: () => void;
   onOpenRoutingModal: (tab: 'routing' | 'apo' | 'export') => void;
   onLoadPreset: (preset: SavedPreset) => void;
   onSavePreset: (name: string) => void;
@@ -38,6 +40,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onSwitchSlot,
   onCopySlot,
   onToggleAudioEngine,
+  onQuickGlobalLoopback,
   onOpenRoutingModal,
   onLoadPreset,
   onSavePreset,
@@ -98,6 +101,16 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           {audio.running ? <Square size={12} /> : <Play size={12} />}
           {audio.running ? '停止' : '启动引擎'}
+        </button>
+
+        <button
+          type="button"
+          className={`btn btn-sm ${audio.running && audio.mode === 'loopback' ? 'btn-cyan' : ''}`}
+          onClick={onQuickGlobalLoopback}
+          title="免安装第三方驱动，使用 Windows 原生 WASAPI Loopback 实时调音全电脑所有软件"
+        >
+          <Globe size={12} />
+          {audio.running && audio.mode === 'loopback' ? '全局免驱中' : '全局免驱'}
         </button>
       </div>
 

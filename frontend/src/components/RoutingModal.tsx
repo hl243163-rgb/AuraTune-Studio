@@ -189,16 +189,36 @@ export const RoutingModal: React.FC<RoutingModalProps> = ({
           </button>
         </div>
 
-        {/* TAB 1: Windows Audio Devices & WASAPI Exclusive / System Bridge */}
+        {/* TAB 1: Windows Audio Devices & Zero-Driver WASAPI Loopback / Exclusive */}
         {tab === 'routing' && (
           <div style={{ display: 'grid', gap: 12 }}>
-            <div className="grid-2">
+            <div className="grid-3">
+              <button
+                type="button"
+                onClick={() => setDraft({ ...draft, mode: 'loopback' })}
+                style={{
+                  textAlign: 'left',
+                  padding: 11,
+                  borderRadius: 8,
+                  cursor: 'pointer',
+                  border: `1px solid ${draft.mode === 'loopback' ? 'rgba(56,217,245,0.65)' : 'var(--border-subtle)'}`,
+                  background: draft.mode === 'loopback' ? 'var(--accent-cyan-dim)' : 'var(--bg-card)',
+                }}
+              >
+                <div style={{ fontWeight: 700, color: 'var(--accent-cyan)', marginBottom: 4 }}>
+                  推荐 · 免装驱动全局调音 (Loopback)
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                  <strong>无需安装 VB-Cable / APO！</strong>直接用本机内置的虚拟/备用输出口接收网易云、B站、游戏声音，经 64-bit 全套调音直出有线耳机/小尾巴。
+                </div>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setDraft({ ...draft, mode: 'player' })}
                 style={{
                   textAlign: 'left',
-                  padding: 12,
+                  padding: 11,
                   borderRadius: 8,
                   cursor: 'pointer',
                   border: `1px solid ${draft.mode === 'player' ? 'var(--border-gold)' : 'var(--border-subtle)'}`,
@@ -206,10 +226,10 @@ export const RoutingModal: React.FC<RoutingModalProps> = ({
                 }}
               >
                 <div style={{ fontWeight: 700, color: 'var(--accent-gold)', marginBottom: 4 }}>
-                  模式 A：独立无损试音 & 扫频直出 (免装驱动)
+                  独立无损试音 & 扫频直出
                 </div>
-                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  使用内置 FLAC/WAV 播放器与扫频发生器，支持 <strong>WASAPI 独占 Bit-Perfect 直出</strong> 到你的 USB DAC / 有线耳机，零系统混音器劣化。
+                <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                  仅播放软件内 FLAC/WAV 曲目与扫频发生器，支持 <strong>WASAPI 独占 Bit-Perfect 直出</strong> USB DAC。
                 </div>
               </button>
 
@@ -218,33 +238,42 @@ export const RoutingModal: React.FC<RoutingModalProps> = ({
                 onClick={() => setDraft({ ...draft, mode: 'bridge' })}
                 style={{
                   textAlign: 'left',
-                  padding: 12,
+                  padding: 11,
                   borderRadius: 8,
                   cursor: 'pointer',
                   border: `1px solid ${draft.mode === 'bridge' ? 'var(--border-gold)' : 'var(--border-subtle)'}`,
                   background: draft.mode === 'bridge' ? 'var(--accent-gold-dim)' : 'var(--bg-card)',
                 }}
               >
-                <div style={{ fontWeight: 700, color: 'var(--accent-cyan)', marginBottom: 4 }}>
-                  模式 B：系统全局实时 DSP 桥接 (全软件生效)
+                <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>
+                  虚拟声卡/线路输入桥接
                 </div>
-                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                  从虚拟声卡（如 VB-Cable Output）实时捕获网易云/QQ音乐/浏览器/游戏音频，经过全套 64-bit PEQ + BS2B + 胆味 + FIR 后直出有线 DAC。
+                <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                  适合已安装 VB-Cable 或外部声卡 Line-In 捕获输入的用户。
                 </div>
               </button>
             </div>
 
             <div className="card" style={{ display: 'grid', gap: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontWeight: 700 }}>输出设备 (你的有线耳机 / USB DAC 小尾巴)</span>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => api.getDevices().then(setDevices)}
-                >
-                  <RefreshCw size={11} />
-                  刷新设备
-                </button>
+                <span style={{ fontWeight: 700 }}>最终听音输出设备 (你的有线耳机 / USB DAC 小尾巴)</span>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-cyan"
+                    onClick={() => api.openWindowsSoundSettings()}
+                  >
+                    打开 Windows 声音设置
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => api.getDevices().then(setDevices)}
+                  >
+                    <RefreshCw size={11} />
+                    刷新设备
+                  </button>
+                </div>
               </div>
 
               <select
@@ -258,6 +287,39 @@ export const RoutingModal: React.FC<RoutingModalProps> = ({
                   </option>
                 ))}
               </select>
+
+              {draft.mode === 'loopback' && (
+                <div
+                  className="field-row"
+                  style={{
+                    padding: '9px 10px',
+                    borderRadius: 7,
+                    background: 'rgba(56, 217, 245, 0.06)',
+                    border: '1px solid rgba(56, 217, 245, 0.25)',
+                  }}
+                >
+                  <div className="field-label">
+                    <span style={{ color: 'var(--accent-cyan)', fontWeight: 600 }}>
+                      免驱全局捕获源（把 Windows 右下角默认播放设备设为这里选中的备用口即可！）
+                    </span>
+                  </div>
+                  <select
+                    aria-label="选择免驱 Loopback 捕获设备"
+                    value={draft.loopback_device_id ?? ''}
+                    onChange={(e) => setDraft({ ...draft, loopback_device_id: Number(e.target.value) })}
+                  >
+                    {(devices?.loopbacks ?? []).map((lb) => (
+                      <option key={lb.id} value={lb.id} disabled={lb.matches_output}>
+                        {lb.clean_name} ({lb.channels}ch · {lb.default_sr} Hz)
+                        {lb.matches_output ? ' — ⚠ 当前输出设备(禁止自环)' : lb.is_virtual ? ' ★ 推荐虚拟备用口' : ' · 备用口'}
+                      </option>
+                    ))}
+                  </select>
+                  <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                    用法只需一步：在 Windows 任务栏右下角点击小喇叭，将系统默认输出切换为上面选中的设备（例如 <code>扬声器 (Steam Streaming Speakers)</code>），此时所有软件声音就会无回声地经本软件 64-bit 调音后输出到你的有线耳机！
+                  </span>
+                </div>
+              )}
 
               {draft.mode === 'bridge' && (
                 <div className="field-row">

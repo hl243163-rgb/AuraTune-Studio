@@ -96,6 +96,8 @@ export const api = {
     req<AudioStatus>('/api/audio/routing', { method: 'POST', body: JSON.stringify(cfg) }),
   startAudio: () => req<AudioStatus>('/api/audio/start', { method: 'POST' }),
   stopAudio: () => req<AudioStatus>('/api/audio/stop', { method: 'POST' }),
+  quickGlobalLoopback: () => req<AudioStatus>('/api/audio/quick-global', { method: 'POST' }),
+  openWindowsSoundSettings: () => req<{ ok: boolean }>('/api/system/open-sound-settings', { method: 'POST' }),
   uploadTrack: (file: File) => {
     const fd = new FormData();
     fd.append('file', file);

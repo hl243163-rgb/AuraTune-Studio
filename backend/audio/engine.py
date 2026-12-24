@@ -1,12 +1,11 @@
-"""Real-time Windows WASAPI/PortAudio engine: Lossless Hi-Fi Player, Signal Generator & System-Wide Bridge."""
+"""Real-time Windows WASAPI/PortAudio engine: Lossless Player, Zero-Driver WASAPI Loopback & System Bridge."""
 from __future__ import annotations
 
 import io
-import math
 import threading
 from math import gcd
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import numpy as np
 import sounddevice as sd
@@ -17,8 +16,46 @@ from backend.dsp.chain import MasterDspEngine
 from backend.dsp.generator import AcousticSignalGenerator
 from backend.models import AudioRoutingConfig, GeneratorState
 
-VIRTUAL_HINTS = ("vb-audio", "cable", "virtual", "voicemeeter", "loopback", "mirroring", "stereo mix", "立体声混音", "nahimic")
-DAC_HINTS = ("nicehck", "hifi", "usb", "dac", "fiio", "moondrop", "topping", "smsl", "ifi", "qudelix", "dragonfly", "hiby", "shanling", "headphone", "耳机", "realtek")
+try:
+    import pyaudiowpatch as _pyaudio
+except Exception:
+    _pyaudio = None  # type: ignore[assignment]
+
+VIRTUAL_HINTS = (
+    "steam streaming",
+    "vb-audio",
+    "cable",
+    "virtual",
+    "voicemeeter",
+    "loopback",
+    "mirroring",
+    "stereo mix",
+    "立体声混音",
+    "nahimic",
+    "uu远程",
+)
+DAC_HINTS = (
+    "nicehck",
+    "hifi",
+    "usb",
+    "dac",
+    "fiio",
+    "moondrop",
+    "topping",
+    "smsl",
+    "ifi",
+    "qudelix",
+    "dragonfly",
+    "hiby",
+    "shanling",
+    "headphone",
+    "耳机",
+    "realtek",
+)
+
+
+def _strip_loopback_tag(name: str) -> str:
+    return name.replace(" [Loopback]", "").replace("[Loopback]", "").strip()
 
 
 class LosslessTrackPlayer:
@@ -28,7 +65,7 @@ class LosslessTrackPlayer:
         self._lock = threading.Lock()
         self._raw_data: Optional[np.ndarray] = None
         self._raw_sr: int = 48000
-        self._data: Optional[np.ndarray] = None  # Resampled float64 stereo at stream_sr
+        self._data: Optional[np.ndarray] = None
         self._stream_sr: int = 48000
 
         self.filename: str = ""
@@ -96,7 +133,6 @@ class LosslessTrackPlayer:
         else:
             stereo = data[:, :2].copy()
 
-        # Build 160-bar waveform overview
         mono = 0.5 * (stereo[:, 0] + stereo[:, 1])
         bins = 160
         n = len(mono)
@@ -180,7 +216,7 @@ class LosslessTrackPlayer:
 
 
 class AudioEngineController:
-    """Manages live Windows PortAudio/WASAPI audio streams feeding MasterDspEngine."""
+    """Manages Windows WASAPI Output, Zero-Driver WASAPI Loopback Capture, and Virtual Cable Bridge."""
 
     def __init__(self, dsp: MasterDspEngine) -> None:
         self.dsp = dsp
@@ -191,28 +227,78 @@ class AudioEngineController:
         self._lock = threading.RLock()
         self._out_stream: Optional[sd.OutputStream] = None
         self._in_stream: Optional[sd.InputStream] = None
+        self._pa_instance: Any = None
+        self._lb_stream: Any = None
+        self._lb_channels: int = 2
+        self._lb_sr: int = 48000
+
         self._running = False
         self._actual_sr = 48000
         self._actual_block = 512
         self._actual_exclusive = False
         self._actual_out_name = ""
         self._actual_in_name = ""
+        self._actual_loopback_name = ""
         self._latency_ms = 0.0
         self._xrun_count = 0
         self._last_error = ""
 
-        # Lock-free-style ring buffer for duplex system bridge (supports decoupled input/output clocks!)
+        # Ring buffer decoupling capture/loopback clock from output DAC clock
         self._ring_cap = 32768
         self._bridge_ring = np.zeros((self._ring_cap, 2), dtype=np.float64)
         self._ring_w = 0
         self._ring_r = 0
         self._ring_lock = threading.Lock()
+        self._capture_frames_seen = 0
 
-        # Select sensible default output device (prefer WASAPI USB DAC or default WASAPI output)
         self._select_default_devices()
 
+    def _list_loopback_devices(self, active_out_name: str = "") -> list[dict]:
+        if _pyaudio is None:
+            return []
+        out: list[dict] = []
+        pa = None
+        try:
+            pa = _pyaudio.PyAudio()
+            out_norm = active_out_name.strip().lower()
+            for dev in pa.get_loopback_device_info_generator():
+                raw_name = str(dev["name"])
+                clean = _strip_loopback_tag(raw_name)
+                low = clean.lower()
+                is_virtual = any(h in low for h in VIRTUAL_HINTS)
+                ch = int(dev["maxInputChannels"])
+                matches_out = bool(out_norm) and (low == out_norm or out_norm in low or low in out_norm)
+                out.append({
+                    "id": int(dev["index"]),
+                    "name": raw_name,
+                    "clean_name": clean,
+                    "channels": ch,
+                    "default_sr": int(dev["defaultSampleRate"]),
+                    "is_virtual": is_virtual,
+                    "matches_output": matches_out,
+                })
+        except Exception:
+            return []
+        finally:
+            if pa is not None:
+                try:
+                    pa.terminate()
+                except Exception:
+                    pass
+
+        # Sort safe non-conflicting virtual 2ch sinks first (e.g. Steam Streaming Speakers -> Nahimic -> Realtek)
+        out.sort(
+            key=lambda d: (
+                d["matches_output"],
+                not d["is_virtual"],
+                d["channels"] != 2,
+                d["id"],
+            )
+        )
+        return out
+
     def list_devices(self) -> dict:
-        """Enumerate Windows audio devices, grouping and tagging WASAPI, USB DACs, and Virtual Cables."""
+        """Enumerate Windows audio output, input, and native WASAPI Loopback devices."""
         hostapis = sd.query_hostapis()
         wasapi_idx = next((i for i, h in enumerate(hostapis) if "WASAPI" in h["name"].upper()), None)
         default_in, default_out = sd.default.device
@@ -248,58 +334,78 @@ class AudioEngineController:
             if dev["max_input_channels"] >= 1:
                 inputs.append(item)
 
-        # Sort WASAPI first, then DAC-like / default first
         outputs.sort(key=lambda d: (not d["is_wasapi"], not d["is_dac_hint"], not d["is_default_out"], d["id"]))
         inputs.sort(key=lambda d: (not d["is_wasapi"], not d["is_virtual"], d["id"]))
 
+        sel_out_name = ""
+        if self.routing.output_device_id is not None:
+            match = next((o for o in outputs if o["id"] == self.routing.output_device_id), None)
+            if match:
+                sel_out_name = match["name"]
+
+        loopbacks = self._list_loopback_devices(sel_out_name)
+
         return {
             "wasapi_available": wasapi_idx is not None,
+            "loopback_supported": _pyaudio is not None and len(loopbacks) > 0,
             "outputs": outputs,
             "inputs": inputs,
+            "loopbacks": loopbacks,
             "has_virtual_cable": any(d["is_virtual"] for d in inputs),
         }
 
     def _select_default_devices(self) -> None:
         devs = self.list_devices()
-        # Prefer WASAPI USB/Hi-Fi DAC (e.g. NiceHCK NK1) or WASAPI default output
         wasapi_outs = [d for d in devs["outputs"] if d["is_wasapi"]]
         usb_out = next(
             (d for d in wasapi_outs if any(k in d["name"].lower() for k in ("nicehck", "usb", "hifi", "dac"))),
             None,
         )
+        chosen_out_name = ""
         if usb_out:
             self.routing.output_device_id = usb_out["id"]
             self.routing.sample_rate = usb_out["default_sr"]
+            chosen_out_name = usb_out["name"]
         elif wasapi_outs:
             self.routing.output_device_id = wasapi_outs[0]["id"]
             self.routing.sample_rate = wasapi_outs[0]["default_sr"]
+            chosen_out_name = wasapi_outs[0]["name"]
         elif devs["outputs"]:
             self.routing.output_device_id = devs["outputs"][0]["id"]
             self.routing.sample_rate = devs["outputs"][0]["default_sr"]
+            chosen_out_name = devs["outputs"][0]["name"]
 
-        # Prefer Virtual Cable / Mirroring for bridge input if present
         virt_in = next((d for d in devs["inputs"] if d["is_wasapi"] and d["is_virtual"]), None)
         if virt_in:
             self.routing.input_device_id = virt_in["id"]
         elif devs["inputs"]:
             self.routing.input_device_id = devs["inputs"][0]["id"]
 
+        # Pick best non-conflicting Loopback sink (prefer stereo virtual sink like Steam Streaming Speakers)
+        lbs = self._list_loopback_devices(chosen_out_name)
+        safe_lb = next((lb for lb in lbs if not lb["matches_output"]), None)
+        if safe_lb:
+            self.routing.loopback_device_id = safe_lb["id"]
+
     def _push_bridge_ring(self, data: np.ndarray) -> None:
         n = data.shape[0]
+        if n == 0:
+            return
         if data.shape[1] == 1:
-            data = np.column_stack([data[:, 0], data[:, 0]])
+            stereo = np.column_stack([data[:, 0], data[:, 0]])
         else:
-            data = data[:, :2]
+            stereo = data[:, :2]
+
         with self._ring_lock:
             cap = self._ring_cap
-            # Keep ring delay tightly bounded (<= 4 blocks) to prevent latency drift
             buffered = (self._ring_w - self._ring_r) % cap
             max_buf = max(self._actual_block * 4, 2048)
             if buffered + n > max_buf:
                 self._ring_r = (self._ring_w - self._actual_block * 2) % cap
             idx = (self._ring_w + np.arange(n)) % cap
-            self._bridge_ring[idx] = data
+            self._bridge_ring[idx] = stereo
             self._ring_w = (self._ring_w + n) % cap
+            self._capture_frames_seen += n
 
     def _pop_bridge_ring(self, frames: int) -> np.ndarray:
         with self._ring_lock:
@@ -322,32 +428,71 @@ class AudioEngineController:
             self._xrun_count += 1
         self._push_bridge_ring(np.asarray(indata, dtype=np.float64))
 
+    def _loopback_callback(self, in_data: bytes, frame_count: int, time_info, status_flags):
+        try:
+            arr = np.frombuffer(in_data, dtype=np.float32)
+            ch = max(1, self._lb_channels)
+            frames = arr.size // ch
+            if frames > 0:
+                mat = arr[: frames * ch].reshape(frames, ch).astype(np.float64)
+                stereo = np.column_stack([mat[:, 0], mat[:, 0]]) if ch == 1 else mat[:, :2]
+                # Lightweight linear resampling if loopback device SR differs from output DAC SR
+                if self._lb_sr != self._actual_sr and frames > 1:
+                    out_n = max(1, int(round(frames * self._actual_sr / self._lb_sr)))
+                    src_x = np.linspace(0.0, frames - 1, frames, dtype=np.float64)
+                    dst_x = np.linspace(0.0, frames - 1, out_n, dtype=np.float64)
+                    stereo = np.column_stack([
+                        np.interp(dst_x, src_x, stereo[:, 0]),
+                        np.interp(dst_x, src_x, stereo[:, 1]),
+                    ])
+                self._push_bridge_ring(stereo)
+        except Exception:
+            pass
+        return (None, _pyaudio.paContinue if _pyaudio is not None else 0)
+
     def _output_callback(self, outdata: np.ndarray, frames: int, time_info, status) -> None:
         if status:
             self._xrun_count += 1
         try:
-            if self.routing.mode == "bridge":
+            if self.routing.mode in ("bridge", "loopback"):
                 src = self._pop_bridge_ring(frames)
+                if self.player.playing:
+                    src = src + self.player.read_block(frames)
             else:
                 src = self.player.read_block(frames)
 
-            # Mix acoustic signal generator if enabled
             if self.generator.cfg.enabled:
                 src = src + self.generator.generate(frames)
 
             processed = self.dsp.process_block(src)
-            # Final hard safety clamp at ±1.0 for DAC protection
             np.clip(processed, -1.0, 1.0, out=processed)
             outdata[:] = processed.astype(np.float32)
         except Exception as exc:
             self._last_error = str(exc)
             outdata.fill(0.0)
 
+    def enable_quick_global_loopback(self) -> dict:
+        """One-click switch to Zero-Driver WASAPI Loopback Global Tuning targeting the user's wired DAC."""
+        with self._lock:
+            if self.routing.output_device_id is None:
+                self._select_default_devices()
+            out_info = sd.query_devices(self.routing.output_device_id) if self.routing.output_device_id is not None else None
+            out_name = str(out_info["name"]) if out_info else ""
+            lbs = self._list_loopback_devices(out_name)
+            safe_lb = next((lb for lb in lbs if not lb["matches_output"]), None)
+            if safe_lb is None:
+                self._last_error = "未找到可用于免驱监听的备用播放设备（需要至少 2 个 Windows 音频输出设备，例如内置声卡/虚拟声卡 + USB 小尾巴）"
+                return self.status()
+            self.routing.mode = "loopback"
+            self.routing.loopback_device_id = safe_lb["id"]
+            return self.start()
+
     def start(self) -> dict:
         with self._lock:
             self.stop()
             self._last_error = ""
             self._xrun_count = 0
+            self._capture_frames_seen = 0
 
             out_id = self.routing.output_device_id
             if out_id is None:
@@ -359,6 +504,7 @@ class AudioEngineController:
                 return self.status()
 
             out_info = sd.query_devices(out_id)
+            out_name = str(out_info["name"])
             hostapis = sd.query_hostapis()
             out_api = hostapis[out_info["hostapi"]]["name"]
             is_wasapi_out = "WASAPI" in out_api.upper()
@@ -367,7 +513,7 @@ class AudioEngineController:
             block = int(self.routing.block_size)
             use_exclusive = bool(self.routing.wasapi_exclusive and is_wasapi_out)
 
-            # Attempt requested sample rate (and Exclusive if selected), with graceful Shared fallback
+            # Open Output Stream (WASAPI Shared or Bit-Perfect Exclusive)
             stream: Optional[sd.OutputStream] = None
             attempts: list[tuple[int, bool]] = [(req_sr, use_exclusive)]
             if req_sr != int(out_info["default_samplerate"]):
@@ -383,7 +529,6 @@ class AudioEngineController:
             for sr_try, excl_try in attempts:
                 try:
                     extra = sd.WasapiSettings(exclusive=True) if (excl_try and is_wasapi_out) else None
-                    # Pre-sync DSP & Player to trial SR before starting stream
                     self.dsp.set_stream_params(float(sr_try), block)
                     self.generator.set_sample_rate(float(sr_try))
                     self.player.set_stream_sr(sr_try)
@@ -409,20 +554,75 @@ class AudioEngineController:
                 self._last_error = f"打开输出设备失败: {last_exc}"
                 return self.status()
 
-            # If System-Wide Bridge mode, also open input capture stream
+            self._actual_sr = chosen_sr
+            self._actual_block = block
+
             in_stream: Optional[sd.InputStream] = None
             in_name = ""
-            if self.routing.mode == "bridge":
+            lb_name = ""
+            pa_inst = None
+            lb_stream = None
+
+            # Mode: Zero-Driver Windows Native WASAPI Loopback
+            if self.routing.mode == "loopback":
+                if _pyaudio is None:
+                    self._last_error = "当前环境未安装 pyaudiowpatch，无法启用免驱 WASAPI Loopback"
+                    stream.close()
+                    return self.status()
+                try:
+                    pa_inst = _pyaudio.PyAudio()
+                    lbs = self._list_loopback_devices(out_name)
+                    lb_entry = next((x for x in lbs if x["id"] == self.routing.loopback_device_id), None)
+                    if lb_entry is None or lb_entry["matches_output"]:
+                        lb_entry = next((x for x in lbs if not x["matches_output"]), None)
+                    if lb_entry is None:
+                        raise RuntimeError("未找到与输出耳机不同的 Loopback 捕获设备（禁止自环啸叫）")
+
+                    self.routing.loopback_device_id = lb_entry["id"]
+                    lb_name = lb_entry["clean_name"]
+                    self._lb_channels = max(1, int(lb_entry["channels"]))
+                    self._lb_sr = int(lb_entry["default_sr"])
+
+                    with self._ring_lock:
+                        self._bridge_ring.fill(0.0)
+                        self._ring_w = 0
+                        self._ring_r = 0
+
+                    lb_stream = pa_inst.open(
+                        format=_pyaudio.paFloat32,
+                        channels=self._lb_channels,
+                        rate=self._lb_sr,
+                        input=True,
+                        input_device_index=lb_entry["id"],
+                        frames_per_buffer=block,
+                        stream_callback=self._loopback_callback,
+                    )
+                except Exception as exc:
+                    self._last_error = f"启动免驱 WASAPI Loopback 失败: {exc}"
+                    if lb_stream is not None:
+                        try:
+                            lb_stream.close()
+                        except Exception:
+                            pass
+                    if pa_inst is not None:
+                        try:
+                            pa_inst.terminate()
+                        except Exception:
+                            pass
+                    stream.close()
+                    return self.status()
+
+            # Mode: Traditional Capture / Virtual Cable Bridge
+            elif self.routing.mode == "bridge":
                 in_id = self.routing.input_device_id
                 if in_id is None:
-                    self._last_error = "系统全局桥接模式需要选择一个捕获设备（如 VB-Cable Output）"
+                    self._last_error = "桥接模式需要选择一个捕获设备（如 VB-Cable Output）"
                     stream.close()
                     return self.status()
                 try:
                     in_info = sd.query_devices(in_id)
                     in_name = str(in_info["name"])
                     in_ch = min(2, int(in_info["max_input_channels"]))
-                    # Reset ring buffer
                     with self._ring_lock:
                         self._bridge_ring.fill(0.0)
                         self._ring_w = 0
@@ -439,7 +639,6 @@ class AudioEngineController:
                             callback=self._input_callback,
                         )
                     except Exception:
-                        # Retry at capture device's native default sample rate
                         in_sr = int(in_info["default_samplerate"])
                         in_stream = sd.InputStream(
                             device=in_id,
@@ -456,24 +655,37 @@ class AudioEngineController:
                     return self.status()
 
             try:
+                if lb_stream is not None:
+                    lb_stream.start_stream()
                 if in_stream is not None:
                     in_stream.start()
                 stream.start()
             except Exception as exc:
                 self._last_error = f"启动音频流失败: {exc}"
-                if in_stream:
+                if lb_stream is not None:
+                    try:
+                        lb_stream.close()
+                    except Exception:
+                        pass
+                if pa_inst is not None:
+                    try:
+                        pa_inst.terminate()
+                    except Exception:
+                        pass
+                if in_stream is not None:
                     in_stream.close()
                 stream.close()
                 return self.status()
 
             self._out_stream = stream
             self._in_stream = in_stream
+            self._pa_instance = pa_inst
+            self._lb_stream = lb_stream
             self._running = True
-            self._actual_sr = chosen_sr
-            self._actual_block = block
             self._actual_exclusive = chosen_excl
-            self._actual_out_name = str(out_info["name"])
+            self._actual_out_name = out_name
             self._actual_in_name = in_name
+            self._actual_loopback_name = lb_name
             self._latency_ms = round(float(stream.latency) * 1000.0, 1)
 
             if use_exclusive and not chosen_excl:
@@ -483,6 +695,19 @@ class AudioEngineController:
 
     def stop(self) -> dict:
         with self._lock:
+            if self._lb_stream is not None:
+                try:
+                    self._lb_stream.stop_stream()
+                    self._lb_stream.close()
+                except Exception:
+                    pass
+                self._lb_stream = None
+            if self._pa_instance is not None:
+                try:
+                    self._pa_instance.terminate()
+                except Exception:
+                    pass
+                self._pa_instance = None
             for s in (self._in_stream, self._out_stream):
                 if s is not None:
                     try:
@@ -520,6 +745,8 @@ class AudioEngineController:
                 "actual_exclusive": self._actual_exclusive,
                 "output_device_name": self._actual_out_name,
                 "input_device_name": self._actual_in_name,
+                "loopback_device_name": self._actual_loopback_name,
+                "capture_active": self._capture_frames_seen > 0,
                 "latency_ms": self._latency_ms,
                 "xrun_count": self._xrun_count,
                 "last_error": self._last_error,

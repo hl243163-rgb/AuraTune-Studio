@@ -239,6 +239,18 @@ export default function App() {
           if (st.last_error) notify(st.last_error);
           else notify(st.running ? `音频引擎已启动：${st.output_device_name}` : '音频引擎已停止');
         }}
+        onQuickGlobalLoopback={async () => {
+          if (audio.running && audio.mode === 'loopback') {
+            const st = await api.updateRouting({ ...audio.routing, mode: 'player' });
+            setPayload((prev) => (prev ? { ...prev, audio: st } : prev));
+            notify('已切换回独立试音模式');
+          } else {
+            const st = await api.quickGlobalLoopback();
+            setPayload((prev) => (prev ? { ...prev, audio: st } : prev));
+            if (st.last_error) notify(st.last_error);
+            else notify(`免驱全局调音已启动：请将 Windows 系统输出切到「${st.loopback_device_name}」`);
+          }
+        }}
         onOpenRoutingModal={(t) => {
           setModalTab(t);
           setModalOpen(true);
@@ -262,19 +274,69 @@ export default function App() {
 
       <main className="workspace-grid">
         <div className="main-column">
-          {/* Top Hero: 60fps Interactive PEQ Curve + RTA + Target Overlay */}
-          <PeqCanvas
-            peq={activeProfile.peq}
-            response={peq_response}
-            selectedBandId={selectedBandId}
-            telemetryRef={telemetryRef}
-            autoEqOverlay={autoEqOverlay}
-            bypass={state.bypass}
-            onSelectBand={setSelectedBandId}
-            onUpdateBand={handleUpdateBand}
-            onAddBandAt={handleAddBandAt}
-            onDeleteBand={handleDeleteBand}
-          />
+          {/* Top Hero: 60fps Interactive PEQ Curve + RTA + Target Overlay + Smart Silent-Signal Guide */}
+          <div style={{ position: 'relative', minHeight: 0, height: '100%' }}>
+            <PeqCanvas
+              peq={activeProfile.peq}
+              response={peq_response}
+              selectedBandId={selectedBandId}
+              telemetryRef={telemetryRef}
+              autoEqOverlay={autoEqOverlay}
+              bypass={state.bypass}
+              onSelectBand={setSelectedBandId}
+              onUpdateBand={handleUpdateBand}
+              onAddBandAt={handleAddBandAt}
+              onDeleteBand={handleDeleteBand}
+            />
+            {audio.running &&
+              (telemetryUi?.meters.rms_l_db ?? -100) < -58 &&
+              (telemetryUi?.meters.rms_r_db ?? -100) < -58 && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: 52,
+                    right: 48,
+                    bottom: 30,
+                    padding: '6px 11px',
+                    borderRadius: 7,
+                    background: 'rgba(13, 21, 34, 0.90)',
+                    border: '1px solid rgba(56, 217, 245, 0.38)',
+                    backdropFilter: 'blur(6px)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    fontSize: 11.5,
+                    color: '#dbeafe',
+                    pointerEvents: 'auto',
+                  }}
+                >
+                  <span>
+                    {audio.mode === 'loopback' ? (
+                      <>
+                        <strong style={{ color: '#38d9f5' }}>免驱全局调音待命中：</strong>
+                        点 Windows 右下角小喇叭把默认输出切到{' '}
+                        <strong style={{ color: '#f5b851' }}>{audio.loopback_device_name || 'Steam Streaming Speakers'}</strong>
+                        ，网易云/B站/游戏即经 64-bit 调音直出 {audio.output_device_name}（右侧电平表跳动即生效）
+                      </>
+                    ) : (
+                      <>
+                        <strong style={{ color: '#f5b851' }}>当前暂无音频流入 DSP：</strong>
+                        点顶部 <strong style={{ color: '#38d9f5' }}>全局免驱</strong> 可免装驱动接管全电脑所有软件，或在下方「试音室」播放音乐。
+                      </>
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-cyan"
+                    style={{ flexShrink: 0, height: 24 }}
+                    onClick={() => api.openWindowsSoundSettings()}
+                  >
+                    打开系统声音设置
+                  </button>
+                </div>
+              )}
+          </div>
 
           {/* Bottom Multi-Module Hi-Fi Tuning Deck */}
           <section className="panel deck-panel" aria-label="调音工作台模块">

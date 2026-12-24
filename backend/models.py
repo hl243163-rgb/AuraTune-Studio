@@ -128,9 +128,10 @@ class GeneratorState(BaseModel):
 
 
 class AudioRoutingConfig(BaseModel):
-    mode: Literal["player", "bridge"] = "player"
+    mode: Literal["player", "loopback", "bridge"] = "player"
     output_device_id: Optional[int] = None
     input_device_id: Optional[int] = None
+    loopback_device_id: Optional[int] = None
     wasapi_exclusive: bool = False
     sample_rate: int = Field(default=48000, ge=44100, le=192000)
     block_size: int = Field(default=512, ge=64, le=4096)
