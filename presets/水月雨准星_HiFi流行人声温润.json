@@ -1,0 +1,25 @@
+{
+  "name": "水月雨准星 · Hi-Fi 流行人声温润 (配原道NK1)",
+  "headphone_model": "Moondrop 准星 Position + 原道 NK1",
+  "target_name": "harman_ie_2019",
+  "peq": {
+    "enabled": true,
+    "auto_preamp": true,
+    "auto_preamp_margin_db": 0.5,
+    "preamp_db": -3.5,
+    "bands": [
+      { "id": "b1", "enabled": true, "filter_type": "LSQ", "freq": 75.0, "gain": 3.2, "q": 0.71, "solo": false },
+      { "id": "b2", "enabled": true, "filter_type": "PK", "freq": 180.0, "gain": 1.0, "q": 1.1, "solo": false },
+      { "id": "b3", "enabled": true, "filter_type": "PK", "freq": 550.0, "gain": 0.5, "q": 1.2, "solo": false },
+      { "id": "b4", "enabled": true, "filter_type": "PK", "freq": 2950.0, "gain": -1.4, "q": 2.2, "solo": false },
+      { "id": "b5", "enabled": true, "filter_type": "PK", "freq": 6200.0, "gain": -1.6, "q": 3.2, "solo": false },
+      { "id": "b6", "enabled": true, "filter_type": "PK", "freq": 8100.0, "gain": -2.2, "q": 4.2, "solo": false },
+      { "id": "b7", "enabled": true, "filter_type": "HSQ", "freq": 12500.0, "gain": 1.2, "q": 0.71, "solo": false }
+    ]
+  },
+  "crossfeed": { "enabled": false, "preset": "default", "fcut": 700.0, "feed_db": 4.5 },
+  "tube": { "enabled": true, "drive": 0.22, "mix": 0.32, "bias": 0.42, "oversample": true },
+  "spatial": { "balance_db": 0.0, "delay_l_ms": 0.0, "delay_r_ms": 0.0, "stereo_width": 1.0, "mono": false, "swap_lr": false, "invert_l": false, "invert_r": false },
+  "fir": { "enabled": false, "ir_name": "", "ir_path": "", "mix": 1.0, "auto_gain": true, "gain_db": 0.0 },
+  "limiter": { "enabled": true, "ceiling_db": -0.3, "release_ms": 80.0 }
+}

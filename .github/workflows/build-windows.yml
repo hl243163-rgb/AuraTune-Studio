@@ -1,0 +1,53 @@
+name: Build Windows Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies & run DSP tests
+        run: |
+          uv sync --frozen
+          uv run pytest -v
+
+      - name: Install frontend dependencies & build
+        working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Package AuraTuneStudio.exe
+        run: |
+          uv run python scripts/generate_icon.py
+          uv run pyinstaller --clean --noconfirm auratune.spec
+          Compress-Archive -Path "dist\AuraTuneStudio" -DestinationPath "dist\AuraTuneStudio-Windows-x64.zip" -CompressionLevel Optimal
+
+      - name: Upload Windows Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AuraTuneStudio-Windows-x64
+          path: dist/AuraTuneStudio-Windows-x64.zip

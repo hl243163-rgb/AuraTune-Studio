@@ -1,0 +1,481 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AudioWaveform, Disc3, Flame, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { api, createTelemetrySocket } from './api';
+import { AuditionPanel } from './components/AuditionPanel';
+import { AutoEqPanel } from './components/AutoEqPanel';
+import { BandStrip } from './components/BandStrip';
+import { EnhancementsPanel } from './components/EnhancementsPanel';
+import { FirPanel } from './components/FirPanel';
+import { PeqCanvas } from './components/PeqCanvas';
+import { RightMeters } from './components/RightMeters';
+import { RoutingModal } from './components/RoutingModal';
+import { TopBar } from './components/TopBar';
+import type {
+  AutoEqOverlay,
+  DspMasterState,
+  DspProfile,
+  FullAppPayload,
+  HeadphoneEntry,
+  PeqBand,
+  SavedPreset,
+  TargetCurve,
+  TelemetryFrame,
+} from './types';
+
+type DeckTab = 'peq' | 'autoeq' | 'enhance' | 'fir' | 'audition';
+
+export default function App() {
+  const [payload, setPayload] = useState<FullAppPayload | null>(null);
+  const [selectedBandId, setSelectedBandId] = useState<string | null>('b1');
+  const [activeTab, setActiveTab] = useState<DeckTab>('peq');
+  const [headphones, setHeadphones] = useState<HeadphoneEntry[]>([]);
+  const [targets, setTargets] = useState<TargetCurve[]>([]);
+  const [presets, setPresets] = useState<SavedPreset[]>([]);
+  const [autoEqOverlay, setAutoEqOverlay] = useState<AutoEqOverlay | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalTab, setModalTab] = useState<'routing' | 'apo' | 'export'>('routing');
+  const [toast, setToast] = useState<string | null>(null);
+
+  const telemetryRef = useRef<TelemetryFrame | null>(null);
+  const [telemetryUi, setTelemetryUi] = useState<TelemetryFrame | null>(null);
+  const syncTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const notify = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
+  }, []);
+
+  // Initial bootstrap: state + AutoEQ catalog + saved presets
+  useEffect(() => {
+    Promise.all([api.getState(), api.getAutoEqCatalog(), api.listPresets()])
+      .then(([st, cat, prs]) => {
+        setPayload(st);
+        const prof = st.state.active_slot === 'A' ? st.state.slot_a : st.state.slot_b;
+        setSelectedBandId(prof.peq.bands[0]?.id ?? null);
+        setHeadphones(cat.headphones);
+        setTargets(cat.targets);
+        setPresets(prs);
+      })
+      .catch((err) => notify(`连接音频引擎失败：${err.message}`));
+  }, [notify]);
+
+  // Real-time 30Hz Telemetry WebSocket with auto-reconnect
+  useEffect(() => {
+    let ws: WebSocket | null = null;
+    let alive = true;
+    let lastUiUpdate = 0;
+
+    const connect = () => {
+      if (!alive) return;
+      ws = createTelemetrySocket((frame: TelemetryFrame) => {
+        telemetryRef.current = frame;
+        const now = performance.now();
+        // Update React meters at ~20Hz while Canvas reads ref directly at 60Hz
+        if (now - lastUiUpdate > 50) {
+          lastUiUpdate = now;
+          setTelemetryUi(frame);
+        }
+      });
+      ws.onclose = () => {
+        if (alive) window.setTimeout(connect, 1200);
+      };
+    };
+    connect();
+    return () => {
+      alive = false;
+      ws?.close();
+    };
+  }, []);
+
+  // Push updated master DSP state to backend (throttled when dragging, immediate on commit)
+  const pushMasterState = useCallback(
+    (nextState: DspMasterState, commit = true) => {
+      setPayload((prev) => (prev ? { ...prev, state: nextState } : prev));
+      const send = () => {
+        api
+          .putState(nextState)
+          .then((fresh) => setPayload(fresh))
+          .catch((err) => notify(`DSP 更新失败：${err.message}`));
+      };
+      if (syncTimerRef.current) {
+        window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      if (commit) {
+        send();
+      } else {
+        syncTimerRef.current = window.setTimeout(send, 32);
+      }
+    },
+    [notify]
+  );
+
+  const updateActiveProfile = useCallback(
+    (mutator: (prof: DspProfile) => DspProfile, commit = true) => {
+      if (!payload) return;
+      const st = payload.state;
+      const key = st.active_slot === 'A' ? 'slot_a' : 'slot_b';
+      const nextState: DspMasterState = {
+        ...st,
+        [key]: mutator(st[key]),
+      };
+      pushMasterState(nextState, commit);
+    },
+    [payload, pushMasterState]
+  );
+
+  if (!payload) {
+    return (
+      <div
+        style={{
+          height: '100%',
+          display: 'grid',
+          placeItems: 'center',
+          background: 'var(--bg-chassis)',
+          color: 'var(--accent-gold)',
+          fontFamily: 'var(--font-mono)',
+        }}
+      >
+        正在初始化 AuraTune 64-Bit Hi-Fi DSP 引擎...
+      </div>
+    );
+  }
+
+  const { state, peq_response, tube_telemetry, ir_summary, abx, audio, eq_apo } = payload;
+  const activeProfile = state.active_slot === 'A' ? state.slot_a : state.slot_b;
+
+  const handleUpdateBand = (id: string, patch: Partial<PeqBand>, commit = true) => {
+    updateActiveProfile(
+      (p) => ({
+        ...p,
+        peq: {
+          ...p.peq,
+          bands: p.peq.bands.map((b) => (b.id === id ? { ...b, ...patch } : b)),
+        },
+      }),
+      commit
+    );
+  };
+
+  const handleAddBandAt = (
+    freq: number,
+    gain: number,
+    filterType: PeqBand['filter_type'] = 'PK',
+    q = 1.6
+  ) => {
+    if (activeProfile.peq.bands.length >= 31) {
+      notify('已达到最大 31 段参量均衡上限');
+      return;
+    }
+    const newId = `b_${Date.now().toString(36)}`;
+    const newBand: PeqBand = {
+      id: newId,
+      enabled: true,
+      filter_type: filterType,
+      freq: Math.min(20000, Math.max(20, Math.round(freq * 10) / 10)),
+      gain: Math.min(18, Math.max(-18, Math.round(gain * 10) / 10)),
+      q,
+      solo: false,
+    };
+    updateActiveProfile(
+      (p) => ({
+        ...p,
+        peq: {
+          ...p.peq,
+          enabled: true,
+          bands: [...p.peq.bands, newBand].sort((a, b) => a.freq - b.freq),
+        },
+      }),
+      true
+    );
+    setSelectedBandId(newId);
+  };
+
+  const handleDeleteBand = (id: string) => {
+    if (activeProfile.peq.bands.length <= 1) return;
+    const remaining = activeProfile.peq.bands.filter((b) => b.id !== id);
+    updateActiveProfile((p) => ({ ...p, peq: { ...p.peq, bands: remaining } }), true);
+    if (selectedBandId === id) setSelectedBandId(remaining[0]?.id ?? null);
+  };
+
+  const handleResetFlat = () => {
+    updateActiveProfile(
+      (p) => ({
+        ...p,
+        peq: {
+          ...p.peq,
+          bands: p.peq.bands.map((b) => ({ ...b, gain: 0, solo: false, enabled: true })),
+        },
+      }),
+      true
+    );
+    notify('全部 PEQ 频段已归零平直');
+  };
+
+  return (
+    <div className="app-shell">
+      <TopBar
+        state={state}
+        audio={audio}
+        eqApo={eq_apo}
+        abx={abx}
+        presets={presets}
+        onToggleBypass={() => pushMasterState({ ...state, bypass: !state.bypass }, true)}
+        onSwitchSlot={(slot) => {
+          pushMasterState({ ...state, active_slot: slot }, true);
+          const prof = slot === 'A' ? state.slot_a : state.slot_b;
+          setSelectedBandId(prof.peq.bands[0]?.id ?? null);
+        }}
+        onCopySlot={async (src, dst) => {
+          const res = await api.copySlot(src, dst);
+          setPayload((prev) => (prev ? { ...prev, ...res } : prev));
+          notify(`已将 Slot ${src} 完整复制到 Slot ${dst}`);
+        }}
+        onToggleAudioEngine={async () => {
+          const st = audio.running ? await api.stopAudio() : await api.startAudio();
+          setPayload((prev) => (prev ? { ...prev, audio: st } : prev));
+          if (st.last_error) notify(st.last_error);
+          else notify(st.running ? `音频引擎已启动：${st.output_device_name}` : '音频引擎已停止');
+        }}
+        onOpenRoutingModal={(t) => {
+          setModalTab(t);
+          setModalOpen(true);
+        }}
+        onLoadPreset={(preset) => {
+          updateActiveProfile(() => preset.profile, true);
+          setSelectedBandId(preset.profile.peq.bands[0]?.id ?? null);
+          notify(`已加载调音预设：${preset.name}`);
+        }}
+        onSavePreset={async (name) => {
+          await api.savePreset(name, activeProfile);
+          setPresets(await api.listPresets());
+          notify(`已保存预设「${name}」`);
+        }}
+        onDeletePreset={async (id) => {
+          await api.deletePreset(id);
+          setPresets(await api.listPresets());
+          notify('已删除预设');
+        }}
+      />
+
+      <main className="workspace-grid">
+        <div className="main-column">
+          {/* Top Hero: 60fps Interactive PEQ Curve + RTA + Target Overlay */}
+          <PeqCanvas
+            peq={activeProfile.peq}
+            response={peq_response}
+            selectedBandId={selectedBandId}
+            telemetryRef={telemetryRef}
+            autoEqOverlay={autoEqOverlay}
+            bypass={state.bypass}
+            onSelectBand={setSelectedBandId}
+            onUpdateBand={handleUpdateBand}
+            onAddBandAt={handleAddBandAt}
+            onDeleteBand={handleDeleteBand}
+          />
+
+          {/* Bottom Multi-Module Hi-Fi Tuning Deck */}
+          <section className="panel deck-panel" aria-label="调音工作台模块">
+            <div className="deck-tabs">
+              <div className="deck-tab-list" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'peq'}
+                  className={`deck-tab ${activeTab === 'peq' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('peq')}
+                >
+                  <span className={`led ${activeProfile.peq.enabled ? 'on-gold' : ''}`} />
+                  <SlidersHorizontal size={13} />
+                  参量均衡 PEQ
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'autoeq'}
+                  className={`deck-tab ${activeTab === 'autoeq' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('autoeq')}
+                >
+                  <span className={`led ${autoEqOverlay ? 'on-cyan' : ''}`} />
+                  <Sparkles size={13} />
+                  耳机库 & AutoEQ
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'enhance'}
+                  className={`deck-tab ${activeTab === 'enhance' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('enhance')}
+                >
+                  <span
+                    className={`led ${
+                      activeProfile.crossfeed.enabled || activeProfile.tube.enabled ? 'on-gold' : ''
+                    }`}
+                  />
+                  <Flame size={13} />
+                  声场 & 胆味增强
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'fir'}
+                  className={`deck-tab ${activeTab === 'fir' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('fir')}
+                >
+                  <span className={`led ${activeProfile.fir.enabled ? 'on-cyan' : ''}`} />
+                  <AudioWaveform size={13} />
+                  FIR 卷积引擎
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'audition'}
+                  className={`deck-tab ${activeTab === 'audition' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('audition')}
+                >
+                  <span
+                    className={`led ${
+                      audio.player.playing || audio.generator.enabled || abx.active ? 'on-emerald' : ''
+                    }`}
+                  />
+                  <Disc3 size={13} />
+                  试音室 · 扫频 & ABX
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                {activeProfile.headphone_model && (
+                  <span className="badge badge-gold">{activeProfile.headphone_model}</span>
+                )}
+                <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  Slot {state.active_slot} · {audio.actual_sample_rate} Hz · float64
+                </span>
+              </div>
+            </div>
+
+            <div className="deck-body scroller">
+              {activeTab === 'peq' && (
+                <BandStrip
+                  peq={activeProfile.peq}
+                  response={peq_response}
+                  selectedBandId={selectedBandId}
+                  onSelectBand={setSelectedBandId}
+                  onUpdatePeq={(patch, commit) =>
+                    updateActiveProfile((p) => ({ ...p, peq: { ...p.peq, ...patch } }), commit)
+                  }
+                  onUpdateBand={handleUpdateBand}
+                  onAddBand={() => handleAddBandAt(1000, 0, 'PK', 1.41)}
+                  onDeleteBand={handleDeleteBand}
+                  onResetFlat={handleResetFlat}
+                  onOpenImportModal={() => {
+                    setModalTab('export');
+                    setModalOpen(true);
+                  }}
+                />
+              )}
+
+              {activeTab === 'autoeq' && (
+                <AutoEqPanel
+                  headphones={headphones}
+                  targets={targets}
+                  currentOverlay={autoEqOverlay}
+                  onPreviewOverlay={setAutoEqOverlay}
+                  onApplyAutoEqResult={(fresh, overlay) => {
+                    setAutoEqOverlay(overlay);
+                    setPayload((prev) => (prev ? { ...prev, ...fresh } : fresh));
+                    const prof = fresh.state.active_slot === 'A' ? fresh.state.slot_a : fresh.state.slot_b;
+                    setSelectedBandId(prof.peq.bands[0]?.id ?? null);
+                  }}
+                  onNotify={notify}
+                />
+              )}
+
+              {activeTab === 'enhance' && (
+                <EnhancementsPanel
+                  crossfeed={activeProfile.crossfeed}
+                  tube={activeProfile.tube}
+                  tubeTelemetry={tube_telemetry}
+                  spatial={activeProfile.spatial}
+                  onUpdateCrossfeed={(patch, commit) =>
+                    updateActiveProfile((p) => ({ ...p, crossfeed: { ...p.crossfeed, ...patch } }), commit)
+                  }
+                  onUpdateTube={(patch, commit) =>
+                    updateActiveProfile((p) => ({ ...p, tube: { ...p.tube, ...patch } }), commit)
+                  }
+                  onUpdateSpatial={(patch, commit) =>
+                    updateActiveProfile((p) => ({ ...p, spatial: { ...p.spatial, ...patch } }), commit)
+                  }
+                />
+              )}
+
+              {activeTab === 'fir' && (
+                <FirPanel
+                  fir={activeProfile.fir}
+                  irSummary={ir_summary}
+                  sampleRate={audio.actual_sample_rate}
+                  onUpdateFir={(patch, commit) =>
+                    updateActiveProfile((p) => ({ ...p, fir: { ...p.fir, ...patch } }), commit)
+                  }
+                  onStateReplaced={(fresh) => setPayload((prev) => (prev ? { ...prev, ...fresh } : fresh))}
+                  onNotify={notify}
+                />
+              )}
+
+              {activeTab === 'audition' && (
+                <AuditionPanel
+                  audio={audio}
+                  abx={abx}
+                  telemetry={telemetryUi}
+                  onAudioStatusChange={(st) => setPayload((prev) => (prev ? { ...prev, audio: st } : prev))}
+                  onAbxChange={(nextAbx) => setPayload((prev) => (prev ? { ...prev, abx: nextAbx } : prev))}
+                  onPinpointNotch={(freq) => {
+                    handleAddBandAt(freq, -4.5, 'PK', 5.0);
+                    notify(`已在 ${freq} Hz 处添加高精度 -4.5 dB (Q=5.0) 削峰滤波段`);
+                  }}
+                  onNotify={notify}
+                />
+              )}
+            </div>
+          </section>
+        </div>
+
+        {/* Right Column: Precision Stereo True Peak / LUFS Meters & Clip Guard */}
+        <RightMeters
+          telemetry={telemetryUi}
+          effectivePreampDb={peq_response.effective_preamp_db}
+          outputGainDb={state.output_gain_db}
+          limiter={activeProfile.limiter}
+          onChangeOutputGain={(db, commit) => pushMasterState({ ...state, output_gain_db: db }, commit)}
+          onUpdateLimiter={(patch, commit) =>
+            updateActiveProfile((p) => ({ ...p, limiter: { ...p.limiter, ...patch } }), commit)
+          }
+          onResetPeaks={() => api.resetMeters()}
+        />
+      </main>
+
+      <RoutingModal
+        open={modalOpen}
+        initialTab={modalTab}
+        audio={audio}
+        eqApo={eq_apo}
+        onClose={() => setModalOpen(false)}
+        onAudioUpdated={(st) => setPayload((prev) => (prev ? { ...prev, audio: st } : prev))}
+        onEqApoUpdated={(st) => setPayload((prev) => (prev ? { ...prev, eq_apo: st } : prev))}
+        onStateReplaced={(fresh) => setPayload((prev) => (prev ? { ...prev, ...fresh } : fresh))}
+        onNotify={notify}
+      />
+
+      {toast && (
+        <div className="toast" role="status" aria-live="polite">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
