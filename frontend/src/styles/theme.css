@@ -574,13 +574,15 @@ input[type='range']:focus-visible {
   border: 0;
   background: transparent;
   color: var(--text-secondary);
-  padding: 0 13px;
+  padding: 0 10px;
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .deck-tab:hover {

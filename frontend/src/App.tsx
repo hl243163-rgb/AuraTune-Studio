@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AudioWaveform, Disc3, Flame, Palette, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { AudioWaveform, Disc3, Flame, Palette, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import { api, createTelemetrySocket } from './api';
 import { AuditionPanel } from './components/AuditionPanel';
 import { AutoEqPanel } from './components/AutoEqPanel';
@@ -36,6 +36,8 @@ export default function App() {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalTab, setModalTab] = useState<'routing' | 'apo' | 'export'>('routing');
   const [toast, setToast] = useState<string | null>(null);
+  const [hasHeardSignal, setHasHeardSignal] = useState(false);
+  const [hintDismissed, setHintDismissed] = useState(false);
 
   const telemetryRef = useRef<TelemetryFrame | null>(null);
   const [telemetryUi, setTelemetryUi] = useState<TelemetryFrame | null>(null);
@@ -77,6 +79,9 @@ export default function App() {
         if (now - lastUiUpdate > 50) {
           lastUiUpdate = now;
           setTelemetryUi(frame);
+          if (frame.meters && (frame.meters.rms_l_db > -52 || frame.meters.rms_r_db > -52)) {
+            setHasHeardSignal(true);
+          }
         }
       });
       ws.onclose = () => {
@@ -290,6 +295,9 @@ export default function App() {
               onDeleteBand={handleDeleteBand}
             />
             {audio.running &&
+              !hasHeardSignal &&
+              !hintDismissed &&
+              !audio.capture_active &&
               (telemetryUi?.meters.rms_l_db ?? -100) < -58 &&
               (telemetryUi?.meters.rms_r_db ?? -100) < -58 && (
                 <div
@@ -298,43 +306,54 @@ export default function App() {
                     left: 52,
                     right: 48,
                     bottom: 30,
-                    padding: '6px 11px',
+                    padding: '6px 10px',
                     borderRadius: 7,
-                    background: 'rgba(13, 21, 34, 0.90)',
+                    background: 'rgba(13, 21, 34, 0.92)',
                     border: '1px solid rgba(56, 217, 245, 0.38)',
                     backdropFilter: 'blur(6px)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    gap: 10,
+                    gap: 8,
                     fontSize: 11.5,
                     color: '#dbeafe',
                     pointerEvents: 'auto',
                   }}
                 >
-                  <span>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {audio.mode === 'loopback' ? (
                       <>
-                        <strong style={{ color: '#38d9f5' }}>免驱全局调音待命中：</strong>
-                        点 Windows 右下角小喇叭把默认输出切到{' '}
-                        <strong style={{ color: '#f5b851' }}>{audio.loopback_device_name || 'Steam Streaming Speakers'}</strong>
-                        ，网易云/B站/游戏即经 64-bit 调音直出 {audio.output_device_name}（右侧电平表跳动即生效）
+                        <strong style={{ color: '#38d9f5' }}>免驱全局待命：</strong>
+                        右下角小喇叭切到 <strong style={{ color: '#f5b851' }}>{audio.loopback_device_name || 'Steam Streaming Speakers'}</strong>
+                        （音量 100%）→ 直出 {audio.output_device_name}
                       </>
                     ) : (
                       <>
-                        <strong style={{ color: '#f5b851' }}>当前暂无音频流入 DSP：</strong>
-                        点顶部 <strong style={{ color: '#38d9f5' }}>全局免驱</strong> 可免装驱动接管全电脑所有软件，或在下方「试音室」播放音乐。
+                        <strong style={{ color: '#f5b851' }}>独立试音模式：</strong>
+                        点顶部 <strong style={{ color: '#38d9f5' }}>全局免驱</strong> 接管全电脑声音，或在下方「试音室」播放音乐。
                       </>
                     )}
                   </span>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-cyan"
-                    style={{ flexShrink: 0, height: 24 }}
-                    onClick={() => api.openWindowsSoundSettings()}
-                  >
-                    打开系统声音设置
-                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-cyan"
+                      style={{ height: 24 }}
+                      onClick={() => api.openWindowsSoundSettings()}
+                    >
+                      声音设置
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ height: 24, padding: '0 6px' }}
+                      aria-label="关闭引导提示"
+                      title="关闭提示"
+                      onClick={() => setHintDismissed(true)}
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
                 </div>
               )}
           </div>
@@ -364,7 +383,7 @@ export default function App() {
                 >
                   <span className={`led ${activeProfile.peq.enabled ? 'on-gold' : ''}`} />
                   <SlidersHorizontal size={13} />
-                  参量均衡 PEQ
+                  参量均衡
                 </button>
 
                 <button
@@ -376,7 +395,7 @@ export default function App() {
                 >
                   <span className={`led ${autoEqOverlay ? 'on-cyan' : ''}`} />
                   <Sparkles size={13} />
-                  耳机库 & AutoEQ
+                  AutoEQ
                 </button>
 
                 <button
@@ -392,7 +411,7 @@ export default function App() {
                     }`}
                   />
                   <Flame size={13} />
-                  声场 & 胆味增强
+                  声场 & 胆味
                 </button>
 
                 <button
@@ -404,7 +423,7 @@ export default function App() {
                 >
                   <span className={`led ${activeProfile.fir.enabled ? 'on-cyan' : ''}`} />
                   <AudioWaveform size={13} />
-                  FIR 卷积引擎
+                  FIR 卷积
                 </button>
 
                 <button
@@ -420,16 +439,22 @@ export default function App() {
                     }`}
                   />
                   <Disc3 size={13} />
-                  试音室 · 扫频 & ABX
+                  试音室 & ABX
                 </button>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flexShrink: 1 }}>
                 {activeProfile.headphone_model && (
-                  <span className="badge badge-gold">{activeProfile.headphone_model}</span>
+                  <span
+                    className="badge badge-gold"
+                    title={activeProfile.headphone_model}
+                    style={{ maxWidth: 185, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-block' }}
+                  >
+                    {activeProfile.headphone_model}
+                  </span>
                 )}
-                <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  Slot {state.active_slot} · {audio.actual_sample_rate} Hz · float64
+                <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                  {state.active_slot} · {Math.round(audio.actual_sample_rate / 1000)}k · f64
                 </span>
               </div>
             </div>
