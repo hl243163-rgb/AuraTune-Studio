@@ -6,6 +6,9 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-windows:
     runs-on: windows-latest
@@ -42,12 +45,22 @@ jobs:
 
       - name: Package AuraTuneStudio.exe
         run: |
+          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "dev" }
           uv run python scripts/generate_icon.py
           uv run pyinstaller --clean --noconfirm auratune.spec
-          Compress-Archive -Path "dist\AuraTuneStudio" -DestinationPath "dist\AuraTuneStudio-Windows-x64.zip" -CompressionLevel Optimal
+          $zip = "dist\AuraTuneStudio-$tag-Windows-x64.zip"
+          Compress-Archive -Path "dist\AuraTuneStudio" -DestinationPath $zip -CompressionLevel Optimal
+          echo "ZIP_PATH=$zip" >> $env:GITHUB_ENV
 
       - name: Upload Windows Artifact
         uses: actions/upload-artifact@v4
         with:
           name: AuraTuneStudio-Windows-x64
-          path: dist/AuraTuneStudio-Windows-x64.zip
+          path: ${{ env.ZIP_PATH }}
+
+      - name: Attach binary to GitHub Release (on tag push)
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ github.ref_name }}" "${{ env.ZIP_PATH }}" --clobber
