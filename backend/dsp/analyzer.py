@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import threading
+import time
 
 import numpy as np
 from scipy.signal import lfilter
@@ -10,12 +11,18 @@ from scipy.signal.windows import blackmanharris
 
 # 128 logarithmic RTA frequency bins spanning 20 Hz to 20 kHz
 RTA_FREQS = np.geomspace(20.0, 20000.0, 128, dtype=np.float64)
+# Studio standard +4.5 dB/octave psychoacoustic display tilt centered at 1 kHz (like FabFilter Pro-Q 4)
+RTA_TILT_DB = 4.5 * np.log2(np.clip(RTA_FREQS, 28.0, 16000.0) / 1000.0)
+# Smooth 7-tap Gaussian kernel in log-frequency space for silky organic harmonic hills
+_SMOOTH_X = np.arange(-3, 4, dtype=np.float64)
+_SMOOTH_KERNEL = np.exp(-0.5 * (_SMOOTH_X / 1.45) ** 2)
+_SMOOTH_KERNEL /= np.sum(_SMOOTH_KERNEL)
 
 
 class SpectrumAndMeterAnalyzer:
     """Thread-safe real-time dual RTA (Pre/Post EQ), True Peak, RMS, LUFS, and Clipping meter."""
 
-    def __init__(self, fs: float = 48000.0, fft_size: int = 4096) -> None:
+    def __init__(self, fs: float = 48000.0, fft_size: int = 8192) -> None:
         self.fs = float(fs)
         self.fft_size = int(fft_size)
         self._lock = threading.Lock()
@@ -46,6 +53,7 @@ class SpectrumAndMeterAnalyzer:
         self._build_k_weight()
         self._lufs_energy_ring = np.zeros(32, dtype=np.float64)
         self._lufs_idx = 0
+        self._last_feed_ts = 0.0
 
     def set_sample_rate(self, fs: float) -> None:
         with self._lock:
@@ -61,14 +69,16 @@ class SpectrumAndMeterAnalyzer:
             self._peak_rta.fill(-100.0)
 
     def _build_bin_mapping(self) -> None:
-        """Precompute FFT bin ranges for each of the 128 logarithmic RTA bands."""
-        fft_freqs = np.fft.rfftfreq(self.fft_size, d=1.0 / self.fs)
+        """Precompute FFT frequencies & band slices for smooth staircase-free logarithmic RTA."""
+        self._fft_freqs = np.fft.rfftfreq(self.fft_size, d=1.0 / self.fs)
+        self._log_fft_freqs = np.log10(np.maximum(self._fft_freqs, 1.0))
+        self._log_rta_freqs = np.log10(RTA_FREQS)
         edges = np.geomspace(18.5, 21000.0, len(RTA_FREQS) + 1)
         self._bin_slices: list[tuple[int, int]] = []
-        max_idx = len(fft_freqs) - 1
+        max_idx = len(self._fft_freqs) - 1
         for i in range(len(RTA_FREQS)):
-            lo = int(np.searchsorted(fft_freqs, edges[i], side="left"))
-            hi = int(np.searchsorted(fft_freqs, edges[i + 1], side="right"))
+            lo = int(np.searchsorted(self._fft_freqs, edges[i], side="left"))
+            hi = int(np.searchsorted(self._fft_freqs, edges[i + 1], side="right"))
             lo = max(1, min(lo, max_idx))
             hi = max(lo + 1, min(hi, max_idx + 1))
             self._bin_slices.append((lo, hi))
@@ -119,13 +129,23 @@ class SpectrumAndMeterAnalyzer:
 
     def _compute_log_rta(self, ring: np.ndarray) -> np.ndarray:
         spec = np.abs(np.fft.rfft(ring * self._window)) * self._win_norm
+        spec_db = 20.0 * np.log10(np.maximum(spec, 1e-5))
+        # Sub-bin log interpolation eliminates low-frequency staircase plateaus completely
+        interp_db = np.interp(self._log_rta_freqs, self._log_fft_freqs[1:], spec_db[1:])
+
         out = np.empty(len(RTA_FREQS), dtype=np.float64)
         for i, (lo, hi) in enumerate(self._bin_slices):
-            # RMS energy within band for smooth psychoacoustic RTA representation
-            seg = spec[lo:hi]
-            val = float(np.sqrt(np.mean(seg * seg))) if len(seg) > 1 else float(seg[0])
-            out[i] = 20.0 * math.log10(max(val, 1e-5))
-        return out
+            if hi - lo <= 2:
+                out[i] = interp_db[i]
+            else:
+                seg = spec[lo:hi]
+                val = float(np.sqrt(np.mean(seg * seg)))
+                out[i] = 20.0 * math.log10(max(val, 1e-5))
+
+        # Apply +4.5 dB/oct mastering tilt + gentle fractional-octave smoothing for silky liquid hills
+        tilted = out + RTA_TILT_DB
+        padded = np.pad(tilted, (3, 3), mode="edge")
+        return np.convolve(padded, _SMOOTH_KERNEL, mode="valid")
 
     def feed(self, pre_block: np.ndarray, post_block: np.ndarray, limiter_gr_db: float = 0.0) -> None:
         """Feed stereo float64 pre-EQ and post-EQ audio blocks from audio callback."""
@@ -150,6 +170,7 @@ class SpectrumAndMeterAnalyzer:
         block_energy = float(np.mean(kw[:, 0] ** 2 + kw[:, 1] ** 2))
 
         with self._lock:
+            self._last_feed_ts = time.monotonic()
             if n >= self.fft_size:
                 self._pre_ring[:] = pre_mono[-self.fft_size :]
                 self._post_ring[:] = post_mono[-self.fft_size :]
@@ -185,7 +206,24 @@ class SpectrumAndMeterAnalyzer:
 
     def snapshot(self) -> dict:
         """Compute RTA spectrum & return full telemetry payload for WebSocket push (~30Hz)."""
+        now = time.monotonic()
         with self._lock:
+            idle = (now - self._last_feed_ts) > 0.16
+            if idle:
+                # Smooth ballistic decay when passive WASAPI Loopback pauses during silence
+                self._pre_ring.fill(0.0)
+                self._post_ring.fill(0.0)
+                self.peak_l_db = max(-100.0, self.peak_l_db - 2.6)
+                self.peak_r_db = max(-100.0, self.peak_r_db - 2.6)
+                self.true_peak_l_db = max(-100.0, self.true_peak_l_db - 2.6)
+                self.true_peak_r_db = max(-100.0, self.true_peak_r_db - 2.6)
+                self.peak_hold_l_db = max(-100.0, self.peak_hold_l_db - 0.35)
+                self.peak_hold_r_db = max(-100.0, self.peak_hold_r_db - 0.35)
+                self.rms_l_db = max(-100.0, self.rms_l_db - 2.8)
+                self.rms_r_db = max(-100.0, self.rms_r_db - 2.8)
+                self.lufs_momentary = max(-100.0, self.lufs_momentary - 1.5)
+                self.limiter_gr_db = 0.0
+
             pre_ring = self._pre_ring.copy()
             post_ring = self._post_ring.copy()
             metrics = {
@@ -206,10 +244,10 @@ class SpectrumAndMeterAnalyzer:
         pre_raw = self._compute_log_rta(pre_ring)
         post_raw = self._compute_log_rta(post_ring)
 
-        # Ballistic smoothing (fast attack, silky release)
-        self._pre_rta = np.where(pre_raw > self._pre_rta, 0.55 * pre_raw + 0.45 * self._pre_rta, 0.22 * pre_raw + 0.78 * self._pre_rta)
-        self._post_rta = np.where(post_raw > self._post_rta, 0.55 * post_raw + 0.45 * self._post_rta, 0.22 * post_raw + 0.78 * self._post_rta)
-        self._peak_rta = np.maximum(self._peak_rta - 0.35, self._post_rta)
+        # Silky mastering ballistics (responsive attack, liquid-smooth release)
+        self._pre_rta = np.where(pre_raw > self._pre_rta, 0.44 * pre_raw + 0.56 * self._pre_rta, 0.16 * pre_raw + 0.84 * self._pre_rta)
+        self._post_rta = np.where(post_raw > self._post_rta, 0.44 * post_raw + 0.56 * self._post_rta, 0.16 * post_raw + 0.84 * self._post_rta)
+        self._peak_rta = np.maximum(self._peak_rta - 0.24, self._post_rta)
 
         return {
             "freqs": np.round(RTA_FREQS, 1).tolist(),

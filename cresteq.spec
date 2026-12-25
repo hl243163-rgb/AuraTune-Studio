@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec for AuraTune Studio standalone Windows desktop software."""
+"""PyInstaller spec for CrestEQ standalone Windows desktop software."""
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
@@ -8,7 +8,11 @@ ROOT = Path(SPECPATH).resolve()
 datas = [
     (str(ROOT / "frontend" / "dist"), "frontend/dist"),
     (str(ROOT / "presets"), "bundled_presets"),
+    (str(ROOT / "assets" / "cresteq.ico"), "assets"),
 ]
+_eq_apo_installer = ROOT / "assets" / "installers" / "EqualizerAPO-x64-1.4.2.exe"
+if _eq_apo_installer.is_file():
+    datas.append((str(_eq_apo_installer), "installers"))
 binaries = []
 hiddenimports = [
     "uvicorn.logging",
@@ -73,14 +77,14 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="AuraTuneStudio",
+    name="CrestEQ",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
     upx=False,
     console=False,
     disable_windowed_traceback=False,
-    icon=str(ROOT / "assets" / "auratune.ico"),
+    icon=str(ROOT / "assets" / "cresteq.ico"),
 )
 
 coll = COLLECT(
@@ -89,5 +93,5 @@ coll = COLLECT(
     a.datas,
     strip=False,
     upx=False,
-    name="AuraTuneStudio",
+    name="CrestEQ",
 )

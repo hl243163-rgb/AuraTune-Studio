@@ -67,7 +67,7 @@ fun PeqCurveCanvas(
             .height(210.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(
-                Brush.verticalGradient(listOf(Color(0xFF121826), Color(0xFF0A0D14)))
+                Brush.verticalGradient(listOf(Color(0xFF131820), Color(0xFF0B0E12)))
             )
             .border(1.dp, AuraColors.Border, RoundedCornerShape(12.dp))
     ) {
@@ -215,14 +215,14 @@ fun PeqCurveCanvas(
                     lineTo(padL + pw, zeroY)
                     close()
                 }
-                drawPath(bellPath, color = Color(0x24F5B851))
+                drawPath(bellPath, color = Color(0x286CB6F8))
             }
 
             // 4. Auto-Preamp dashed headroom indicator
             if (!bypass && effectivePreampDb < -0.1) {
                 val py = dbToY(effectivePreampDb)
                 drawLine(
-                    color = Color(0x882DD4BF),
+                    color = Color(0x8834D399),
                     start = Offset(padL, py),
                     end = Offset(padL + pw, py),
                     strokeWidth = 1.5f,
@@ -250,11 +250,11 @@ fun PeqCurveCanvas(
 
             drawPath(
                 fillPath,
-                color = if (bypass) Color(0x1094A3B8) else Color(0x1CF5B851)
+                color = if (bypass) Color(0x1094A3B8) else Color(0x226CB6F8)
             )
             drawPath(
                 linePath,
-                color = if (bypass) Color(0xFF64748B) else AuraColors.Gold,
+                color = if (bypass) Color(0xFF64748B) else Color(0xFFB2DCFF),
                 style = Stroke(width = 4.2f, cap = StrokeCap.Round)
             )
 
@@ -277,22 +277,22 @@ fun PeqCurveCanvas(
                 val active = b.enabled && !bypass
                 if (isSel) {
                     drawCircle(
-                        color = Color(0x38F5B851),
+                        color = Color(0x3A6CB6F8),
                         radius = 24f,
                         center = Offset(bx, by)
                     )
                 }
                 drawCircle(
                     color = when {
-                        !active -> Color(0xFF232A3A)
-                        isSel -> AuraColors.Gold
-                        else -> Color(0xFF141A29)
+                        !active -> Color(0xFF20252F)
+                        isSel -> Color(0xFFCDE7FF)
+                        else -> Color(0xFF12161D)
                     },
                     radius = if (isSel) 14f else 11f,
                     center = Offset(bx, by)
                 )
                 drawCircle(
-                    color = if (!active) Color(0xFF4B5563) else AuraColors.Gold,
+                    color = if (!active) Color(0xFF4B5563) else if (isSel) Color(0xFFFFFFFF) else AuraColors.Gold,
                     radius = if (isSel) 14f else 11f,
                     center = Offset(bx, by),
                     style = Stroke(width = 3f)
@@ -305,7 +305,7 @@ fun PeqCurveCanvas(
             text = if (selectedBand != null) {
                 "${selectedBand.type.code} · ${selectedBand.freq.toInt()}Hz · ${"%+.1f".format(selectedBand.gainDb)}dB · Q ${"%.2f".format(selectedBand.q)}"
             } else {
-                "拖动金色圆点实时调音"
+                "拖动圆点实时调音"
             },
             color = AuraColors.Gold,
             fontSize = 11.sp,

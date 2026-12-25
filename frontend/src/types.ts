@@ -182,11 +182,20 @@ export interface AudioStatus {
   input_device_name: string;
   loopback_device_name?: string;
   capture_active?: boolean;
+  monitor_active?: boolean;
+  monitor_device_name?: string;
   latency_ms: number;
   xrun_count: number;
   last_error: string;
   player: PlayerStatus;
   generator: GeneratorState;
+}
+
+export interface EqApoHookedDevice {
+  guid: string;
+  device_name: string;
+  connection_name: string;
+  label: string;
 }
 
 export interface EqApoStatus {
@@ -198,6 +207,13 @@ export interface EqApoStatus {
   last_sync_path: string;
   last_sync_error: string;
   synced_text?: string;
+  installer_bundled?: boolean;
+  installer_version?: string;
+  installer_size_mb?: number;
+  installer_path?: string;
+  configurator_path?: string;
+  hooked_devices?: EqApoHookedDevice[];
+  recommended_device_selector?: string;
 }
 
 export interface FullAppPayload {
@@ -231,12 +247,43 @@ export interface TelemetryFrame {
     headroom_db: number;
   };
   running: boolean;
+  monitor_active?: boolean;
   player_pos_s: number;
   player_playing: boolean;
   sweep_freq: number;
   gen_enabled: boolean;
   gen_mode: GeneratorMode;
   xrun_count: number;
+  state_rev?: number;
+  desktop_event?: string;
+}
+
+export interface HotkeyStatusItem {
+  id: string;
+  label: string;
+  combo: string;
+  enabled: boolean;
+  status: 'registered' | 'error' | 'disabled' | 'pending';
+  error: string;
+}
+
+export interface DesktopSettingsPayload {
+  close_to_tray: boolean;
+  autostart: boolean;
+  start_minimized: boolean;
+  hotkeys_enabled: boolean;
+  hotkeys: HotkeyStatusItem[];
+  tray_supported: boolean;
+  tray_active: boolean;
+  message?: string;
+}
+
+export interface DesktopSettingsUpdate {
+  close_to_tray: boolean;
+  autostart: boolean;
+  start_minimized: boolean;
+  hotkeys_enabled: boolean;
+  hotkeys: Record<string, { combo: string; enabled: boolean; label?: string }>;
 }
 
 export interface TargetCurve {
@@ -311,7 +358,12 @@ export interface EndpointVolume {
   is_default: boolean;
 }
 
+export type UiThemeId = 'titanium' | 'mono' | 'violet' | 'ceramic';
+
 export interface UiPreferences {
+  theme: UiThemeId;
+  sidebarOpen?: boolean;
+  sidebarSide?: 'left' | 'right';
   showRta: boolean;
   showPhase: boolean;
   showBandFill: boolean;

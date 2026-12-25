@@ -1,17 +1,17 @@
-# AuraTune Studio · PC 端 64-bit Hi-Fi 有线耳机调音工作站
+# CrestEQ · PC 端 64-bit Hi-Fi 有线耳机调音工作站
 
 [![Build Windows Release](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6?style=flat-square)](../../releases)
-[![DSP Precision](https://img.shields.io/badge/DSP-64--Bit%20Float%20Real--Time-f5b851?style=flat-square)](#核心功能一览)
-[![License: MIT](https://img.shields.io/badge/License-MIT-2dd4bf?style=flat-square)](LICENSE)
+[![DSP Precision](https://img.shields.io/badge/DSP-64--Bit%20Float%20Real--Time-6cb6f8?style=flat-square)](#核心功能一览)
+[![License: MIT](https://img.shields.io/badge/License-MIT-34d399?style=flat-square)](LICENSE)
 
-一款面向 Windows 发烧友的桌面级有线耳机 / USB DAC 小尾巴调音软件，内置 **64-bit 双精度浮点实时 DSP 引擎**、**WASAPI 共享/独占直出**、**AutoEQ 数学拟合器**、**分段 FFT FIR 卷积** 与 **原生 Edge WebView2 专业声学仪器界面**。
+一款面向 Windows 发烧友的桌面级有线耳机 / USB DAC 小尾巴调音软件（原 AuraTune Studio），内置 **64-bit 双精度浮点实时 DSP 引擎**、**Equalizer APO 0ms 底层直驱**、**WASAPI 共享/独占直出**、**AutoEQ 数学拟合器**、**分段 FFT FIR 卷积**、**系统托盘常驻与全局快捷键** 及 **原生 Edge WebView2 专业声学仪器界面**。
 
 ---
 
 ## 直接下载成品软件（无需安装 Python / Node）
 
-1. 前往本仓库右侧 **[Releases](../../releases)** 页面，下载最新版 **`AuraTuneStudio-v1.2.0-Windows-x64.zip`**。
-2. 解压到任意目录后，直接双击 **`AuraTuneStudio.exe`** 即可运行（Windows 10/11 已自带 Edge WebView2 运行时，开箱即用）。
+1. 前往本仓库右侧 **[Releases](../../releases)** 页面，下载最新版 **`CrestEQ-v2.0.0-Windows-x64.zip`**。
+2. 解压到任意目录后，直接双击 **`CrestEQ.exe`** 即可运行（Windows 10/11 已自带 Edge WebView2 运行时，开箱即用；软件内已内置官方校验版 **Equalizer APO v1.4.2** 离线安装包，免二次下载）。
 
 ---
 
@@ -37,7 +37,8 @@
    - 手动/自动对数正弦扫频 + 粉噪/白噪 + 同反相/左右声道测试，扫到齿音或耳道共振峰时**一键在当前 Hz 添加削峰滤波段**。
    - 完整 **Slot A / Slot B** 无缝对比与 **Blind ABX 盲听测试**（实时计算二项检验 `p-value`）。
 6. **三模式 Windows 音频路由 & 多平台导入导出**
-   - **推荐 · 免装驱动全局调音 (Windows 原生 WASAPI Loopback)**：**无需安装 Equalizer APO 或 VB-Cable！** 自动利用系统已有的备用/虚拟输出口（如 `Steam Streaming Speakers` / `Nahimic VAD` / 板载 `Realtek`）实时捕获网易云音乐、QQ音乐、B站、浏览器、游戏全电脑声音，经全套 64-bit PEQ + BS2B + 胆味 + FIR 卷积 + 实时频谱后直出你的 USB DAC（如原道 NK1）！
+   - **不换设备 · 0 延迟底层直驱（内置 Equalizer APO v1.4.2 离线安装包）**：无需二次下载，在「设置 → 声音连接与音量」里一键启动软件内置官方安装程序并挂载你的有线耳机/小尾巴，此后不切换系统默认设备、0 ms 延迟直驱 PEQ / 防削波 / 声道平衡 / 声场宽度 / 微延迟 / FIR，关闭软件后调音依然永久生效。
+   - **免装驱动全局调音 (Windows 原生 WASAPI Loopback)**：**无需安装任何第三方驱动！** 自动利用系统已有的备用/虚拟输出口（如 `Steam Streaming Speakers` / `Nahimic VAD` / 板载 `Realtek`）实时捕获网易云音乐、QQ音乐、B站、浏览器、游戏全电脑声音，经全套 64-bit PEQ + BS2B + 胆味 + FIR 卷积 + 实时频谱后直出你的 USB DAC（如原道 NK1）！
    - **独立无损直出模式**：内置 FLAC/WAV 播放与扫频发生器，支持 **WASAPI 共享** 及 **WASAPI 独占 (Bit-Perfect)**。
    - **可选联动**：同样完整支持 **Equalizer APO 零延迟热同步** 与 **VB-Cable 桥接**，以及一键导入/导出 Equalizer APO `.txt`、Wavelet `GraphicEQ.txt`、Qudelix / FiiO / Roon `JSON` 与 FIR `.wav`。
 

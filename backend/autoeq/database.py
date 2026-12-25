@@ -9,7 +9,7 @@ import numpy as np
 
 from backend.autoeq.targets import interpolate_log_curve
 from backend.dsp.biquad import LOG_FREQ_GRID, compute_peq_response
-from backend.models import FilterType, PeqBand, PeqConfig
+from backend.models import FilterType, PeqBand, PeqConfig, SpatialConfig
 
 # Curated reference profiles modeling the acoustic signature of iconic wired Hi-Fi headphones & IEMs
 HEADPHONE_DB: list[dict] = [
@@ -325,15 +325,22 @@ def parse_equalizer_apo_text(raw_text: str) -> PeqConfig:
 def export_equalizer_apo_text(
     peq: PeqConfig,
     fs: float = 48000.0,
-    profile_name: str = "AuraTune Studio",
+    profile_name: str = "CrestEQ",
     device_selector: str | None = None,
     convolution_wav_path: str | None = None,
+    output_gain_db: float = 0.0,
+    spatial: SpatialConfig | None = None,
 ) -> str:
-    """Export PeqConfig to standard Equalizer APO / Peace ParametricEQ.txt format."""
+    """Export PeqConfig (plus optional output gain, spatial matrix & FIR) to Equalizer APO format."""
     resp = compute_peq_response(peq, fs)
-    eff_preamp = resp["effective_preamp_db"]
+    eff_preamp = float(resp["effective_preamp_db"]) + float(output_gain_db)
+
+    # Extra digital headroom if Mid/Side stereo widening > 100% is active
+    if spatial is not None and not spatial.mono and spatial.stereo_width > 1.001:
+        eff_preamp -= 20.0 * float(np.log10(spatial.stereo_width))
+
     lines = [
-        f"# AuraTune Studio — Hi-Fi Parametric EQ Export",
+        "# CrestEQ — Hi-Fi Parametric EQ Export",
         f"# Profile: {profile_name}",
     ]
     if device_selector and device_selector.lower() != "all":
@@ -347,6 +354,37 @@ def export_equalizer_apo_text(
             lines.append(f"Filter {i}: {state} {apo_type} Fc {b.freq:.1f} Hz Q {b.q:.3f}")
         else:
             lines.append(f"Filter {i}: {state} {apo_type} Fc {b.freq:.1f} Hz Gain {b.gain:+.2f} dB Q {b.q:.3f}")
+
+    if spatial is not None:
+        if spatial.mono:
+            lines.append("Copy: L=0.5*L+0.5*R R=0.5*L+0.5*R")
+        elif abs(spatial.stereo_width - 1.0) > 1e-3:
+            w = float(spatial.stereo_width)
+            a = 0.5 * (1.0 + w)
+            b_coef = 0.5 * (1.0 - w)
+            lines.append(f"Copy: L={a:.4f}*L+{b_coef:.4f}*R R={b_coef:.4f}*L+{a:.4f}*R")
+        if spatial.swap_lr:
+            lines.append("Copy: L=R R=L")
+        if spatial.invert_l:
+            lines.append("Copy: L=-1*L")
+        if spatial.invert_r:
+            lines.append("Copy: R=-1*R")
+        if abs(spatial.balance_db) > 0.05:
+            if spatial.balance_db > 0:
+                lines.append("Channel: L")
+                lines.append(f"Preamp: {-abs(spatial.balance_db):.2f} dB")
+            else:
+                lines.append("Channel: R")
+                lines.append(f"Preamp: {-abs(spatial.balance_db):.2f} dB")
+            lines.append("Channel: all")
+        if spatial.delay_l_ms > 0.005:
+            lines.append("Channel: L")
+            lines.append(f"Delay: {spatial.delay_l_ms:.2f} ms")
+            lines.append("Channel: all")
+        if spatial.delay_r_ms > 0.005:
+            lines.append("Channel: R")
+            lines.append(f"Delay: {spatial.delay_r_ms:.2f} ms")
+            lines.append("Channel: all")
 
     if convolution_wav_path:
         lines.append(f"Convolution: {convolution_wav_path}")
@@ -363,11 +401,11 @@ def export_wavelet_graphic_eq(peq: PeqConfig, fs: float = 48000.0) -> str:
     return f"GraphicEQ: {pairs}\n"
 
 
-def export_portable_dac_json(peq: PeqConfig, fs: float = 48000.0, profile_name: str = "AuraTune") -> str:
+def export_portable_dac_json(peq: PeqConfig, fs: float = 48000.0, profile_name: str = "CrestEQ") -> str:
     """Export PEQ bands in clean JSON for Qudelix-5K / FiiO / Moondrop / Roon reference."""
     resp = compute_peq_response(peq, fs)
     payload = {
-        "generator": "AuraTune Studio",
+        "generator": "CrestEQ",
         "profile": profile_name,
         "preamp_db": resp["effective_preamp_db"],
         "filters": [

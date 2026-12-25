@@ -42,7 +42,7 @@ class AuraTuneService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        val notif = buildNotification("AuraTune Hi-Fi 调音引擎运行中")
+        val notif = buildNotification("CrestEQ 调音引擎运行中")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         } else {
@@ -73,7 +73,7 @@ class AuraTuneService : Service() {
         }
         val st = AuraAudioEngine.snapshot.value
         val nm = getSystemService(NotificationManager::class.java)
-        val title = if (st.bypass) "AuraTune 已直通 (BYPASS)" else "AuraTune · ${st.activeProfile.name}"
+        val title = if (st.bypass) "CrestEQ 已原声直通 (BYPASS)" else "CrestEQ · ${st.activeProfile.name}"
         nm?.notify(NOTIF_ID, buildNotification(title))
         return START_STICKY
     }
@@ -92,7 +92,7 @@ class AuraTuneService : Service() {
         val mgr = getSystemService(NotificationManager::class.java) ?: return
         val ch = NotificationChannel(
             CHANNEL_ID,
-            "AuraTune Hi-Fi 后台调音服务",
+            "CrestEQ 后台调音服务",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
             description = "保持 31 段 Hi-Fi 均衡器在锁屏和后台听歌时稳定生效"
@@ -109,7 +109,7 @@ class AuraTuneService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("AuraTune Hi-Fi")
+            .setContentTitle("CrestEQ")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
             .setOngoing(true)
@@ -120,7 +120,7 @@ class AuraTuneService : Service() {
     companion object {
         const val CHANNEL_ID = "auratune_dsp_channel"
         const val NOTIF_ID = 1042
-        const val ACTION_STOP = "com.auratune.hifi.ACTION_STOP"
+        const val ACTION_STOP = "com.cresteq.hifi.ACTION_STOP"
 
         fun start(context: Context) {
             val i = Intent(context, AuraTuneService::class.java)

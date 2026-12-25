@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,11 +25,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.auratune.hifi.R
 import com.auratune.hifi.dsp.*
 import kotlin.math.log10
 import kotlin.math.pow
@@ -81,18 +84,15 @@ fun AuraTuneScreen(toneGen: ToneGenerator) {
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_cresteq_badge),
+                            contentDescription = "CrestEQ",
                             modifier = Modifier
                                 .size(30.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(AuraColors.GoldDim)
-                                .border(1.dp, AuraColors.Gold, RoundedCornerShape(8.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Default.Headphones, contentDescription = null, tint = AuraColors.Gold, modifier = Modifier.size(18.dp))
-                        }
+                                .clip(RoundedCornerShape(7.dp))
+                        )
                         Column {
-                            Text("AURATUNE HI-FI", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AuraColors.TextPrimary)
+                            Text("CRESTEQ", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AuraColors.TextPrimary)
                             Text(
                                 snap.statusText,
                                 fontSize = 10.sp,
@@ -331,7 +331,7 @@ fun AuraTuneScreen(toneGen: ToneGenerator) {
                     onCopyApo = {
                         val txt = BiquadMath.exportEqualizerApo(profile)
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("AuraTune APO EQ", txt))
+                        cm.setPrimaryClip(ClipData.newPlainText("CrestEQ APO EQ", txt))
                         toast("已复制 Equalizer APO 配置到剪贴板")
                     }
                 )
@@ -782,7 +782,7 @@ private fun SettingsTabContent(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("与电脑端 AuraTune / Equalizer APO 互通", fontWeight = FontWeight.Bold, color = AuraColors.TextPrimary, fontSize = 14.sp)
+            Text("与电脑端 CrestEQ / Equalizer APO 互通", fontWeight = FontWeight.Bold, color = AuraColors.TextPrimary, fontSize = 14.sp)
             OutlinedButton(onClick = onCopyApo, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))

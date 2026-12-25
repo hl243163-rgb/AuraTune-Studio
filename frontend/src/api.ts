@@ -2,6 +2,8 @@ import type {
   AbxStatus,
   AudioRoutingConfig,
   AudioStatus,
+  DesktopSettingsPayload,
+  DesktopSettingsUpdate,
   DeviceCatalog,
   DspMasterState,
   DspProfile,
@@ -134,6 +136,23 @@ export const api = {
     }),
   installApoInclude: () =>
     req<{ ok: boolean; message: string }>('/api/eq-apo/install-include', { method: 'POST' }),
+  launchApoInstaller: () =>
+    req<{ ok: boolean; message: string; path?: string }>('/api/eq-apo/launch-installer', { method: 'POST' }),
+  launchApoConfigurator: () =>
+    req<{ ok: boolean; message: string }>('/api/eq-apo/launch-configurator', { method: 'POST' }),
+  enableApoDirectMode: (device_selector?: string) =>
+    req<{ ok: boolean; message: string; audio: AudioStatus; eq_apo: EqApoStatus }>('/api/eq-apo/enable-direct-mode', {
+      method: 'POST',
+      body: JSON.stringify({ device_selector: device_selector ?? null }),
+    }),
+
+  // Desktop Shell: System Tray, Autostart & Global Hotkeys
+  getDesktopSettings: () => req<DesktopSettingsPayload>('/api/desktop/settings'),
+  updateDesktopSettings: (payload: DesktopSettingsUpdate) =>
+    req<DesktopSettingsPayload>('/api/desktop/settings', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
 
   // Presets
   listPresets: () => req<SavedPreset[]>('/api/presets'),

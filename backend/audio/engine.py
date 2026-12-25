@@ -232,6 +232,13 @@ class AudioEngineController:
         self._lb_channels: int = 2
         self._lb_sr: int = 48000
 
+        # Passive read-only WASAPI Loopback monitor for live RTA/meters during 0ms APO Direct Mode
+        self._mon_pa: Any = None
+        self._mon_stream: Any = None
+        self._mon_channels: int = 2
+        self._mon_active: bool = False
+        self._mon_device_name: str = ""
+
         self._running = False
         self._actual_sr = 48000
         self._actual_block = 512
@@ -382,10 +389,13 @@ class AudioEngineController:
             self.routing.input_device_id = devs["inputs"][0]["id"]
 
         # Pick best non-conflicting Loopback sink (prefer stereo virtual sink like Steam Streaming Speakers)
+        if chosen_out_name:
+            self._actual_out_name = chosen_out_name
         lbs = self._list_loopback_devices(chosen_out_name)
         safe_lb = next((lb for lb in lbs if not lb["matches_output"]), None)
         if safe_lb:
             self.routing.loopback_device_id = safe_lb["id"]
+            self._actual_loopback_name = safe_lb["clean_name"]
 
     def _push_bridge_ring(self, data: np.ndarray) -> None:
         n = data.shape[0]
@@ -470,6 +480,114 @@ class AudioEngineController:
         except Exception as exc:
             self._last_error = str(exc)
             outdata.fill(0.0)
+
+    def _monitor_callback(self, in_data: bytes, frame_count: int, time_info, status_flags):
+        """Read-only passive WASAPI Loopback tap feeding live RTA & True Peak meters with 0 output/latency."""
+        try:
+            arr = np.frombuffer(in_data, dtype=np.float32)
+            ch = max(1, self._mon_channels)
+            frames = arr.size // ch
+            if frames > 0:
+                mat = arr[: frames * ch].reshape(frames, ch).astype(np.float64)
+                stereo = np.column_stack([mat[:, 0], mat[:, 0]]) if ch == 1 else mat[:, :2]
+                self.dsp.analyzer.feed(stereo, stereo, limiter_gr_db=0.0)
+        except Exception:
+            pass
+        return (None, _pyaudio.paContinue if _pyaudio is not None else 0)
+
+    def start_apo_monitor(self, device_hint: str = "") -> bool:
+        """Attach a zero-output passive WASAPI Loopback tap on the APO output device for live 60fps RTA."""
+        with self._lock:
+            self.stop_apo_monitor()
+            if self._running or _pyaudio is None:
+                return False
+            pa_inst = None
+            mon_stream = None
+            try:
+                pa_inst = _pyaudio.PyAudio()
+                lbs = list(pa_inst.get_loopback_device_info_generator())
+                if not lbs:
+                    pa_inst.terminate()
+                    return False
+
+                hint = (device_hint or "").strip().lower()
+                if hint == "all":
+                    hint = ""
+                fallback_hint = (self._actual_out_name or "").replace("扬声器", "").replace("(", "").replace(")", "").strip().lower()
+
+                chosen = None
+                for candidate_hint in (hint, fallback_hint):
+                    if not candidate_hint:
+                        continue
+                    chosen = next(
+                        (d for d in lbs if candidate_hint in _strip_loopback_tag(str(d["name"])).lower()),
+                        None,
+                    )
+                    if chosen is not None:
+                        break
+
+                if chosen is None:
+                    # Fall back to Windows default output device's loopback endpoint
+                    try:
+                        wasapi_info = pa_inst.get_host_api_info_by_type(_pyaudio.paWASAPI)
+                        def_out = pa_inst.get_device_info_by_index(wasapi_info["defaultOutputDevice"])
+                        def_name = str(def_out["name"]).lower()
+                        chosen = next(
+                            (d for d in lbs if def_name in _strip_loopback_tag(str(d["name"])).lower()),
+                            lbs[0],
+                        )
+                    except Exception:
+                        chosen = lbs[0]
+
+                self._mon_channels = max(1, int(chosen["maxInputChannels"]))
+                mon_sr = int(chosen["defaultSampleRate"])
+                self.dsp.analyzer.set_sample_rate(float(mon_sr))
+                mon_stream = pa_inst.open(
+                    format=_pyaudio.paFloat32,
+                    channels=self._mon_channels,
+                    rate=mon_sr,
+                    input=True,
+                    input_device_index=int(chosen["index"]),
+                    frames_per_buffer=512,
+                    stream_callback=self._monitor_callback,
+                )
+                mon_stream.start_stream()
+                self._mon_pa = pa_inst
+                self._mon_stream = mon_stream
+                self._mon_active = True
+                self._mon_device_name = _strip_loopback_tag(str(chosen["name"]))
+                return True
+            except Exception:
+                if mon_stream is not None:
+                    try:
+                        mon_stream.close()
+                    except Exception:
+                        pass
+                if pa_inst is not None:
+                    try:
+                        pa_inst.terminate()
+                    except Exception:
+                        pass
+                self._mon_active = False
+                return False
+
+    def stop_apo_monitor(self) -> None:
+        with self._lock:
+            if self._mon_stream is not None:
+                try:
+                    self._mon_stream.stop_stream()
+                    self._mon_stream.close()
+                except Exception:
+                    pass
+                self._mon_stream = None
+            if self._mon_pa is not None:
+                try:
+                    self._mon_pa.terminate()
+                except Exception:
+                    pass
+                self._mon_pa = None
+            self._mon_active = False
+            self._mon_device_name = ""
 
     def enable_quick_global_loopback(self) -> dict:
         """One-click switch to Zero-Driver WASAPI Loopback Global Tuning targeting the user's wired DAC."""
@@ -695,6 +813,7 @@ class AudioEngineController:
 
     def stop(self) -> dict:
         with self._lock:
+            self.stop_apo_monitor()
             if self._lb_stream is not None:
                 try:
                     self._lb_stream.stop_stream()
@@ -747,6 +866,8 @@ class AudioEngineController:
                 "input_device_name": self._actual_in_name,
                 "loopback_device_name": self._actual_loopback_name,
                 "capture_active": self._capture_frames_seen > 0,
+                "monitor_active": self._mon_active,
+                "monitor_device_name": self._mon_device_name,
                 "latency_ms": self._latency_ms,
                 "xrun_count": self._xrun_count,
                 "last_error": self._last_error,

@@ -216,4 +216,68 @@ def test_fastapi_endpoints_smoke() -> None:
     devs = client.get("/api/audio/devices")
     assert devs.status_code == 200
     assert "outputs" in devs.json()
+
+    apo_st = client.get("/api/eq-apo/status")
+    assert apo_st.status_code == 200
+    apo_json = apo_st.json()
+    assert "installer_bundled" in apo_json
+    assert "hooked_devices" in apo_json
     audio.stop()
+
+
+def test_equalizer_apo_stock_demo_config_clean_hook(tmp_path) -> None:
+    from backend.audio.eq_apo import EqualizerApoManager
+
+    cfg_dir = tmp_path / "config"
+    cfg_dir.mkdir()
+    stock = "Preamp: -6 dB\nInclude: example.txt\nGraphicEQ: 25 0; 1000 0\n"
+    (cfg_dir / "config.txt").write_text(stock, encoding="utf-8")
+
+    mgr = EqualizerApoManager(tmp_path)
+    mgr.custom_config_dir = cfg_dir
+    res = mgr.install_include_hook()
+    assert res["ok"] is True
+    new_txt = (cfg_dir / "config.txt").read_text(encoding="utf-8")
+    assert "Include: cresteq_active.txt" in new_txt
+    assert "Preamp: -6 dB" not in new_txt
+    assert (cfg_dir / "config.txt.cresteq.bak").read_text(encoding="utf-8") == stock
+
+
+def test_equalizer_apo_migrates_legacy_auratune_hook_without_double_eq(tmp_path) -> None:
+    from backend.audio.eq_apo import EqualizerApoManager
+
+    cfg_dir = tmp_path / "config"
+    cfg_dir.mkdir()
+    (cfg_dir / "config.txt").write_text("# AuraTune Studio Live Sync\nInclude: auratune_active.txt\n", encoding="utf-8")
+    (cfg_dir / "auratune_active.txt").write_text("Preamp: -3 dB\n", encoding="utf-8")
+
+    mgr = EqualizerApoManager(tmp_path)
+    mgr.custom_config_dir = cfg_dir
+    res = mgr.install_include_hook()
+    assert res["ok"] is True
+    new_txt = (cfg_dir / "config.txt").read_text(encoding="utf-8")
+    assert "Include: cresteq_active.txt" in new_txt
+    assert "auratune_active.txt" not in new_txt
+    assert not (cfg_dir / "auratune_active.txt").exists()
+
+
+def test_equalizer_apo_export_includes_spatial_and_gain() -> None:
+    peq = PeqConfig(
+        enabled=True,
+        auto_preamp=False,
+        preamp_db=-2.0,
+        bands=[PeqBand(id="b1", enabled=True, filter_type="PK", freq=1000.0, gain=3.0, q=1.41)],
+    )
+    sp = SpatialConfig(balance_db=1.5, stereo_width=1.2, delay_r_ms=0.45)
+    txt = export_equalizer_apo_text(
+        peq,
+        48000.0,
+        "Spatial Test",
+        device_selector="NICEHCK HiFi Audio",
+        output_gain_db=-1.0,
+        spatial=sp,
+    )
+    assert "Device: NICEHCK HiFi Audio" in txt
+    assert "Copy: L=" in txt
+    assert "Channel: L\nPreamp: -1.50 dB" in txt
+    assert "Channel: R\nDelay: 0.45 ms" in txt

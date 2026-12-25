@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Activity,
   Crosshair,
@@ -17,7 +17,7 @@ import { RangeSlider } from './RangeSlider';
 interface AuditionPanelProps {
   audio: AudioStatus;
   abx: AbxStatus;
-  telemetry: TelemetryFrame | null;
+  subscribeTelemetry: (cb: (frame: TelemetryFrame) => void) => () => void;
   onAudioStatusChange: (status: AudioStatus) => void;
   onAbxChange: (abx: AbxStatus) => void;
   onPinpointNotch: (freq: number) => void;
@@ -46,13 +46,26 @@ function fmtTime(sec: number): string {
 export const AuditionPanel: React.FC<AuditionPanelProps> = ({
   audio,
   abx,
-  telemetry,
+  subscribeTelemetry,
   onAudioStatusChange,
   onAbxChange,
   onPinpointNotch,
   onNotify,
 }) => {
   const [uploading, setUploading] = useState(false);
+  const [telemetry, setTelemetry] = useState<TelemetryFrame | null>(null);
+
+  useEffect(() => {
+    let last = 0;
+    return subscribeTelemetry((frame) => {
+      const now = performance.now();
+      if (now - last >= 100) {
+        last = now;
+        setTelemetry(frame);
+      }
+    });
+  }, [subscribeTelemetry]);
+
   const player = audio.player;
   const gen = audio.generator;
   const livePos = telemetry?.player_pos_s ?? player.position_s;
@@ -105,7 +118,7 @@ export const AuditionPanel: React.FC<AuditionPanelProps> = ({
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <span style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Disc3 size={14} color="#f5b851" />
+            <Disc3 size={14} color="var(--accent-gold)" />
             内置无损试音播放器
           </span>
           <label className="btn btn-sm btn-cyan" style={{ cursor: 'pointer' }}>
@@ -128,8 +141,8 @@ export const AuditionPanel: React.FC<AuditionPanelProps> = ({
           style={{
             padding: 9,
             borderRadius: 7,
-            background: '#0b0e15',
-            border: '1px solid var(--border-subtle)',
+            background: 'var(--bg-input)',
+            border: '1px solid var(--border-hairline)',
             display: 'grid',
             gap: 6,
           }}
@@ -185,10 +198,10 @@ export const AuditionPanel: React.FC<AuditionPanelProps> = ({
                     height: `${Math.max(10, v * 100)}%`,
                     borderRadius: 1,
                     background: !player.loaded
-                      ? '#1f2636'
+                      ? 'var(--bg-elevated)'
                       : passed
-                        ? '#f5b851'
-                        : 'rgba(148, 163, 184, 0.3)',
+                        ? 'var(--accent-gold)'
+                        : 'var(--border-strong)',
                   }}
                 />
               );
@@ -257,7 +270,7 @@ export const AuditionPanel: React.FC<AuditionPanelProps> = ({
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <span style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Activity size={14} color="#38d9f5" />
+            <Activity size={14} color="var(--accent-cyan)" />
             精准扫频 & 齿音/共振峰定位器
           </span>
           <label className="switch">
@@ -412,8 +425,8 @@ export const AuditionPanel: React.FC<AuditionPanelProps> = ({
             marginTop: 'auto',
             padding: '8px 10px',
             borderRadius: 6,
-            background: '#0b0e15',
-            border: '1px solid var(--border-subtle)',
+            background: 'var(--bg-input)',
+            border: '1px solid var(--border-hairline)',
             display: 'grid',
             gap: 4,
             fontSize: 11.5,

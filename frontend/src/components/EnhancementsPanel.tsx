@@ -47,7 +47,7 @@ export const EnhancementsPanel: React.FC<EnhancementsPanelProps> = ({
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <span style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Headphones size={14} color="#38d9f5" />
+            <Headphones size={14} color="var(--accent-cyan)" />
             BS2B 交叉馈送 Crossfeed
           </span>
           <label className="switch">
@@ -61,22 +61,22 @@ export const EnhancementsPanel: React.FC<EnhancementsPanelProps> = ({
         </div>
 
         {/* Visual Binaural Soundstage Diagram */}
-        <svg viewBox="0 0 200 72" style={{ width: '100%', height: 68, background: '#0b0e15', borderRadius: 6, border: '1px solid var(--border-subtle)' }}>
+        <svg viewBox="0 0 200 72" style={{ width: '100%', height: 68, background: 'var(--bg-input)', borderRadius: 8, border: '1px solid var(--border-hairline)' }}>
           {/* Speaker listening arc */}
-          <path d="M 30 58 A 74 52 0 0 1 170 58" fill="none" stroke="rgba(255,255,255,0.09)" strokeDasharray="3 3" />
+          <path d="M 30 58 A 74 52 0 0 1 170 58" fill="none" stroke="var(--border-subtle)" strokeDasharray="3 3" />
           {/* Active stereo soundstage wedge */}
           <path
             d={`M 100 60 L ${(100 - Math.sin((stageSpread * Math.PI) / 180) * 64).toFixed(1)} ${(60 - Math.cos((stageSpread * Math.PI) / 180) * 48).toFixed(1)} A 64 48 0 0 1 ${(100 + Math.sin((stageSpread * Math.PI) / 180) * 64).toFixed(1)} ${(60 - Math.cos((stageSpread * Math.PI) / 180) * 48).toFixed(1)} Z`}
-            fill={crossfeed.enabled ? 'rgba(56, 217, 245, 0.20)' : 'rgba(148, 163, 184, 0.10)'}
-            stroke={crossfeed.enabled ? '#38d9f5' : '#64748b'}
+            fill={crossfeed.enabled ? 'var(--accent-cyan-dim)' : 'var(--border-hairline)'}
+            stroke={crossfeed.enabled ? 'var(--accent-cyan)' : 'var(--text-muted)'}
             strokeWidth="1.4"
           />
           {/* Listener head icon */}
-          <circle cx="100" cy="60" r="7" fill="#1c2231" stroke="#f5b851" strokeWidth="1.4" />
-          <text x="12" y="16" fill="#647188" fontSize="9" fontFamily="monospace">
+          <circle cx="100" cy="60" r="7" fill="var(--bg-elevated)" stroke="var(--accent-gold)" strokeWidth="1.4" />
+          <text x="12" y="16" fill="var(--text-muted)" fontSize="9" fontFamily="monospace">
             {crossfeed.enabled ? '音箱前场结像' : '原生极宽头中效应'}
           </text>
-          <text x="190" y="16" fill="#38d9f5" fontSize="9" fontFamily="monospace" textAnchor="end">
+          <text x="190" y="16" fill="var(--accent-cyan)" fontSize="9" fontFamily="monospace" textAnchor="end">
             ±{Math.round(stageSpread)}°
           </text>
         </svg>
@@ -145,7 +145,7 @@ export const EnhancementsPanel: React.FC<EnhancementsPanelProps> = ({
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <span style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Flame size={14} color="#f97316" />
+            <Flame size={14} color="var(--accent-amber)" />
             Class-A 胆味偶次谐波润色
           </span>
           <label className="switch">
@@ -160,14 +160,14 @@ export const EnhancementsPanel: React.FC<EnhancementsPanelProps> = ({
 
         {/* Live Transfer Curve + H2/H3 Harmonic Readout */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 92px', gap: 8, alignItems: 'center' }}>
-          <svg viewBox="0 0 160 82" style={{ width: '100%', height: 74, background: '#0b0e15', borderRadius: 6, border: '1px solid var(--border-subtle)' }}>
-            <line x1="8" y1="41" x2="152" y2="41" stroke="rgba(255,255,255,0.1)" />
-            <line x1="80" y1="6" x2="80" y2="76" stroke="rgba(255,255,255,0.1)" />
-            <line x1="8" y1="74" x2="152" y2="8" stroke="rgba(148,163,184,0.28)" strokeDasharray="3 3" />
+          <svg viewBox="0 0 160 82" style={{ width: '100%', height: 74, background: 'var(--bg-input)', borderRadius: 8, border: '1px solid var(--border-hairline)' }}>
+            <line x1="8" y1="41" x2="152" y2="41" stroke="var(--border-subtle)" />
+            <line x1="80" y1="6" x2="80" y2="76" stroke="var(--border-subtle)" />
+            <line x1="8" y1="74" x2="152" y2="8" stroke="var(--border-strong)" strokeDasharray="3 3" />
             <path
               d={tubePath}
               fill="none"
-              stroke={tube.enabled ? '#f97316' : '#64748b'}
+              stroke={tube.enabled ? 'var(--accent-amber)' : 'var(--text-muted)'}
               strokeWidth="2.1"
             />
           </svg>
@@ -257,7 +257,7 @@ export const EnhancementsPanel: React.FC<EnhancementsPanelProps> = ({
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <span style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Sliders size={14} color="#2dd4bf" />
+            <Sliders size={14} color="var(--accent-emerald)" />
             声道平衡 · 声场宽度 & 相位
           </span>
           <button

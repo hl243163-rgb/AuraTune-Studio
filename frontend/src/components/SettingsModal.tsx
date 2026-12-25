@@ -6,25 +6,32 @@ import {
   Download,
   FolderOpen,
   Headphones,
+  Keyboard,
+  PackageCheck,
   Palette,
   RefreshCw,
+  RotateCcw,
   Settings,
   Share2,
   ShieldCheck,
+  Sliders,
   Upload,
   Volume2,
   VolumeX,
   X,
+  Zap,
 } from 'lucide-react';
 import { api } from '../api';
 import type {
   AudioRoutingConfig,
   AudioStatus,
+  DesktopSettingsPayload,
   DeviceCatalog,
   DspProfile,
   EndpointVolume,
   EqApoStatus,
   FullAppPayload,
+  HotkeyStatusItem,
   LimiterConfig,
   PeqConfig,
   UiPreferences,
@@ -53,7 +60,7 @@ interface SettingsModalProps {
 const NAV_ITEMS: Array<{ id: SettingsSection; label: string; sub: string; icon: React.ReactNode }> = [
   { id: 'audio', label: '声音连接与音量', sub: '选耳机 · 调硬件音量', icon: <Headphones size={15} /> },
   { id: 'quality', label: '音质与护耳保护', sub: '采样率 · 延迟 · 防爆音', icon: <ShieldCheck size={15} /> },
-  { id: 'interface', label: '界面与快捷操作', sub: '画布显示 · 键鼠小抄', icon: <Palette size={15} /> },
+  { id: 'interface', label: '界面与桌面常驻', sub: '配色 · 托盘 · 快捷键', icon: <Palette size={15} /> },
   { id: 'export', label: '联动与导入导出', sub: 'APO · Wavelet · 备份', icon: <Share2 size={15} /> },
 ];
 
@@ -80,7 +87,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [draft, setDraft] = useState<AudioRoutingConfig>(audio.routing);
   const [importText, setImportText] = useState('');
   const [exportPreview, setExportPreview] = useState('');
+  const [desktopCfg, setDesktopCfg] = useState<DesktopSettingsPayload | null>(null);
+  const [recordingHotkeyId, setRecordingHotkeyId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const DEFAULT_HOTKEY_MAP: Record<string, string> = {
+    toggle_bypass: 'Ctrl+Alt+B',
+    toggle_slot: 'Ctrl+Alt+X',
+    prev_preset: 'Ctrl+Alt+[',
+    next_preset: 'Ctrl+Alt+]',
+    toggle_mute: 'Ctrl+Alt+M',
+    toggle_window: 'Ctrl+Alt+H',
+  };
 
   useEffect(() => {
     setSection(initialSection);
@@ -93,7 +111,100 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const refreshSystemAudio = () => {
     api.getDevices().then(setDevices).catch(() => {});
     api.getEndpointVolumes().then(setVolumes).catch(() => {});
+    api.getApoStatus().then(onEqApoUpdated).catch(() => {});
+    api.getDesktopSettings().then(setDesktopCfg).catch(() => {});
   };
+
+  const persistDesktopSettings = async (
+    next: DesktopSettingsPayload,
+    silentSuccess = false
+  ) => {
+    setDesktopCfg(next);
+    const hotkeysDict: Record<string, { combo: string; enabled: boolean; label?: string }> = {};
+    for (const h of next.hotkeys) {
+      hotkeysDict[h.id] = { combo: h.combo, enabled: h.enabled, label: h.label };
+    }
+    try {
+      const saved = await api.updateDesktopSettings({
+        close_to_tray: next.close_to_tray,
+        autostart: next.autostart,
+        start_minimized: next.start_minimized,
+        hotkeys_enabled: next.hotkeys_enabled,
+        hotkeys: hotkeysDict,
+      });
+      setDesktopCfg(saved);
+      if (!silentSuccess && saved.message) onNotify(saved.message);
+    } catch (err: any) {
+      api.getDesktopSettings().then(setDesktopCfg).catch(() => {});
+      onNotify(`保存桌面设置失败：${err.message}`);
+    }
+  };
+
+  // Capture hotkey combination safely without letting Escape dismiss the modal
+  useEffect(() => {
+    if (!recordingHotkeyId || !desktopCfg) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        setRecordingHotkeyId(null);
+        return;
+      }
+      if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
+
+      const mods: string[] = [];
+      if (e.ctrlKey) mods.push('Ctrl');
+      if (e.altKey) mods.push('Alt');
+      if (e.shiftKey) mods.push('Shift');
+      if (e.metaKey) mods.push('Win');
+
+      const codeMap: Record<string, string> = {
+        BracketLeft: '[',
+        BracketRight: ']',
+        Semicolon: ';',
+        Quote: "'",
+        Comma: ',',
+        Period: '.',
+        Slash: '/',
+        Backslash: '\\',
+        Minus: '-',
+        Equal: '=',
+        Backquote: '`',
+        Space: 'Space',
+        ArrowUp: 'Up',
+        ArrowDown: 'Down',
+        ArrowLeft: 'Left',
+        ArrowRight: 'Right',
+      };
+      let keyToken = '';
+      if (e.code.startsWith('Key')) keyToken = e.code.slice(3).toUpperCase();
+      else if (e.code.startsWith('Digit')) keyToken = e.code.slice(5);
+      else if (/^F([1-9]|1\d|2[0-4])$/.test(e.code)) keyToken = e.code;
+      else if (codeMap[e.code]) keyToken = codeMap[e.code];
+      else if (['Home', 'End', 'PageUp', 'PageDown', 'Insert', 'Delete'].includes(e.code)) keyToken = e.code;
+      else if (e.key.length === 1) keyToken = e.key.toUpperCase();
+
+      if (!keyToken) {
+        onNotify('不支持该按键，请改用字母 / 数字 / F1–F24 / 方括号等');
+        return;
+      }
+      if (mods.length === 0 && !/^F([1-9]|1\d|2[0-4])$/.test(keyToken)) {
+        onNotify('全局快捷键需至少包含 Ctrl / Alt / Shift / Win 中的一个');
+        return;
+      }
+      const combo = [...mods, keyToken].join('+');
+      setRecordingHotkeyId(null);
+      const next: DesktopSettingsPayload = {
+        ...desktopCfg,
+        hotkeys: desktopCfg.hotkeys.map((h) =>
+          h.id === recordingHotkeyId ? { ...h, combo, enabled: true } : h
+        ),
+      };
+      void persistDesktopSettings(next);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [recordingHotkeyId, desktopCfg]);
 
   // Native <dialog> modal lifecycle (Modern Web Guidance)
   useEffect(() => {
@@ -181,6 +292,51 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
+  const handleLaunchBundledInstaller = async () => {
+    setBusy(true);
+    try {
+      const res = await api.launchApoInstaller();
+      onNotify(res.message);
+    } catch (err: any) {
+      onNotify(`启动内置安装包失败：${err.message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLaunchConfigurator = async () => {
+    setBusy(true);
+    try {
+      const res = await api.launchApoConfigurator();
+      onNotify(res.message);
+    } catch (err: any) {
+      onNotify(`打开设备选择器失败：${err.message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleEnableApoDirect = async () => {
+    setBusy(true);
+    try {
+      const preferred =
+        draft.eq_apo_device_selector && draft.eq_apo_device_selector.toLowerCase() !== 'all'
+          ? draft.eq_apo_device_selector
+          : eqApo.recommended_device_selector || 'all';
+      const res = await api.enableApoDirectMode(preferred);
+      onAudioUpdated(res.audio);
+      onEqApoUpdated(res.eq_apo);
+      setDraft(res.audio.routing);
+      if (res.eq_apo.synced_text) setExportPreview(res.eq_apo.synced_text);
+      refreshSystemAudio();
+      onNotify(res.message);
+    } catch (err: any) {
+      onNotify(`开启 APO 直驱失败：${err.message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSyncApo = async (includeFir = false) => {
     setBusy(true);
     try {
@@ -221,9 +377,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
-  // Match active output & loopback endpoints in Windows volume list
-  const outVol = volumes.find((v) => audio.output_device_name && v.name.includes(audio.output_device_name.replace(/^扬声器\s*\(|\)$/g, '').slice(0, 10)));
-  const lbVol = volumes.find((v) => audio.loopback_device_name && v.name.includes(audio.loopback_device_name.replace(/^扬声器\s*\(|\)$/g, '').slice(0, 10)));
+  // Match active output & loopback endpoints in Windows volume list (works in APO Direct Mode even when stream is idle)
+  const apoDirectActive = Boolean(eqApo.installed && eqApo.include_hooked && audio.routing.eq_apo_auto_sync);
+  const hookedList = eqApo.hooked_devices ?? [];
+  const selectedOutDevName =
+    audio.output_device_name ||
+    (apoDirectActive && audio.routing.eq_apo_device_selector && audio.routing.eq_apo_device_selector.toLowerCase() !== 'all'
+      ? audio.routing.eq_apo_device_selector
+      : '') ||
+    devices?.outputs.find((d) => d.id === draft.output_device_id)?.name ||
+    '';
+  const outKey = selectedOutDevName.replace(/^扬声器\s*\(|\)$/g, '').trim().slice(0, 10).toLowerCase();
+  const outVol =
+    volumes.find((v) => outKey && v.name.toLowerCase().includes(outKey)) ||
+    volumes.find((v) => v.is_default) ||
+    volumes[0];
+  const lbKey = (audio.loopback_device_name || 'Steam Streaming').replace(/^扬声器\s*\(|\)$/g, '').trim().slice(0, 10).toLowerCase();
+  const lbVol = volumes.find((v) => lbKey && v.name.toLowerCase().includes(lbKey));
 
   return (
     <dialog
@@ -233,10 +403,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       aria-labelledby="settings-modal-title"
       {...({ closedby: 'any' } as any)}
     >
+      {open && (
+        <>
       <div className="dialog-head">
         <h1 id="settings-modal-title">
-          <Settings size={16} color="#f5b851" />
-          设置中心 · AuraTune Studio
+          <Settings size={16} color="var(--accent-gold)" />
+          设置中心 · CrestEQ
         </h1>
         <form method="dialog">
           <button type="submit" className="btn btn-sm" aria-label="关闭设置窗口">
@@ -252,8 +424,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <nav
           aria-label="设置分类"
           style={{
-            borderRight: '1px solid var(--border-subtle)',
-            background: '#0d1018',
+            borderRight: '1px solid var(--border-hairline)',
+            background: 'var(--bg-sidebar)',
             padding: 10,
             display: 'flex',
             flexDirection: 'column',
@@ -283,7 +455,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span style={{ opacity: active ? 1 : 0.72 }}>{item.icon}</span>
                 <div style={{ display: 'grid', gap: 1 }}>
                   <span style={{ fontWeight: 700, fontSize: 12.5 }}>{item.label}</span>
-                  <span style={{ fontSize: 10.5, color: active ? '#e2c48c' : 'var(--text-muted)' }}>{item.sub}</span>
+                  <span style={{ fontSize: 10.5, color: active ? 'var(--accent-gold-bright)' : 'var(--text-muted)' }}>{item.sub}</span>
                 </div>
               </button>
             );
@@ -303,11 +475,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             }}
           >
             <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>当前引擎状态</div>
-            <div className="mono" style={{ fontSize: 10.5, color: audio.running ? 'var(--accent-emerald)' : 'var(--accent-gold)' }}>
-              {audio.running ? `● 运行中 · ${Math.round(audio.actual_sample_rate / 1000)}kHz · ${audio.latency_ms}ms` : '○ 已暂停'}
+            <div className="mono" style={{ fontSize: 10.5, color: apoDirectActive || audio.running ? 'var(--accent-emerald)' : 'var(--accent-gold)' }}>
+              {apoDirectActive
+                ? '● APO 0ms 直驱运行中'
+                : audio.running
+                  ? `● 运行中 · ${Math.round(audio.actual_sample_rate / 1000)}kHz · ${audio.latency_ms}ms`
+                  : '○ 已暂停'}
             </div>
             <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-              模式：{audio.mode === 'loopback' ? '全电脑免驱调音' : audio.mode === 'player' ? '软件内独立试听' : '虚拟声卡桥接'}
+              模式：
+              {apoDirectActive
+                ? 'Equalizer APO 0ms 直驱'
+                : audio.mode === 'loopback'
+                  ? '全电脑免驱调音'
+                  : audio.mode === 'player'
+                    ? '软件内独立试听'
+                    : '虚拟声卡桥接'}
             </div>
           </div>
         </nav>
@@ -321,8 +504,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div
                 className="card"
                 style={{
-                  background: 'linear-gradient(135deg, rgba(56,217,245,0.08), rgba(245,184,81,0.07))',
-                  borderColor: 'rgba(56,217,245,0.28)',
+                  background: 'linear-gradient(135deg, var(--accent-cyan-dim), var(--accent-gold-dim))',
+                  borderColor: 'var(--border-subtle)',
                   display: 'grid',
                   gap: 8,
                 }}
@@ -344,23 +527,149 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 11.5 }}>
                   <span className="badge">
-                    {draft.mode === 'loopback' ? '网易云 / B站 / 游戏' : draft.mode === 'player' ? '本软件试音室' : '外部虚拟声卡'}
+                    {apoDirectActive || draft.mode === 'loopback'
+                      ? '网易云 / B站 / 游戏'
+                      : draft.mode === 'player'
+                        ? '本软件试音室'
+                        : '外部虚拟声卡'}
                   </span>
                   <ArrowRight size={13} color="#647188" />
-                  {draft.mode === 'loopback' && (
+                  {apoDirectActive ? (
                     <>
-                      <span className="badge badge-cyan">
-                        接收口：{audio.loopback_device_name || 'Steam Streaming Speakers'}
-                      </span>
+                      <span className="badge badge-emerald">Equalizer APO 底层 0ms 直驱</span>
                       <ArrowRight size={13} color="#647188" />
+                      <span className="badge badge-gold">
+                        你的耳机：{audio.routing.eq_apo_device_selector === 'all' ? '已挂载设备' : audio.routing.eq_apo_device_selector}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      {draft.mode === 'loopback' && (
+                        <>
+                          <span className="badge badge-cyan">
+                            接收口：{audio.loopback_device_name || 'Steam Streaming Speakers'}
+                          </span>
+                          <ArrowRight size={13} color="#647188" />
+                        </>
+                      )}
+                      <span className="badge badge-gold">CrestEQ 64-bit 调音</span>
+                      <ArrowRight size={13} color="#647188" />
+                      <span className="badge badge-emerald">
+                        你的耳机：{audio.output_device_name || '未选择'}
+                      </span>
                     </>
                   )}
-                  <span className="badge badge-gold">AuraTune 64-bit 调音</span>
-                  <ArrowRight size={13} color="#647188" />
-                  <span className="badge badge-emerald">
-                    你的耳机：{audio.output_device_name || '未选择'}
+                </div>
+              </div>
+
+              {/* Built-In Equalizer APO Zero-Latency Direct Engine Card */}
+              <div
+                className="card"
+                style={{
+                  display: 'grid',
+                  gap: 9,
+                  borderColor: apoDirectActive ? 'rgba(52,211,153,0.38)' : 'var(--border-gold)',
+                  background: apoDirectActive
+                    ? 'linear-gradient(135deg, var(--accent-emerald-dim), var(--bg-card))'
+                    : 'linear-gradient(135deg, var(--accent-gold-dim), var(--bg-card))',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                    <Zap size={15} color={apoDirectActive ? 'var(--accent-emerald)' : 'var(--accent-gold)'} />
+                    <span style={{ fontWeight: 700, fontSize: 13 }}>
+                      不换设备 · 0 延迟全局引擎（内置 Equalizer APO v{eqApo.installer_version || '1.4.2'}）
+                    </span>
+                  </div>
+                  <span className={`badge ${apoDirectActive ? 'badge-emerald' : eqApo.installed ? 'badge-cyan' : 'badge-gold'}`}>
+                    {apoDirectActive
+                      ? '已开启 APO 0ms 直驱'
+                      : eqApo.installed
+                        ? '已安装 · 待开启直驱'
+                        : eqApo.installer_bundled
+                          ? `已内置安装包 (${eqApo.installer_size_mb} MB · 免下载)`
+                          : '未安装'}
                   </span>
                 </div>
+
+                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                  装好后 Windows 右下角永远停在你的小尾巴/耳机（如 <strong>NICEHCK HiFi Audio</strong>），无需切换 Steam 虚拟设备、<strong>0 ms 延迟</strong>，切 18 种风格 / 拖曲线秒级热更新，就算关闭 CrestEQ 调音也永久生效。
+                </div>
+
+                {eqApo.installed && (
+                  <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <span>当前 APO 已挂载设备：</span>
+                    {hookedList.length > 0 ? (
+                      hookedList.map((d) => (
+                        <span key={d.guid} className="badge badge-emerald">
+                          {d.label}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="badge badge-crimson">暂未勾选任何设备（请点下方「打开设备选择器」勾选）</span>
+                    )}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', alignItems: 'center' }}>
+                  {!eqApo.installed ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-gold"
+                      disabled={busy || !eqApo.installer_bundled}
+                      onClick={handleLaunchBundledInstaller}
+                    >
+                      <PackageCheck size={13} />
+                      一键安装内置 Equalizer APO（免二次下载）
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${apoDirectActive ? 'btn-active-emerald' : 'btn-gold'}`}
+                        disabled={busy}
+                        onClick={handleEnableApoDirect}
+                      >
+                        <CheckCircle2 size={13} />
+                        {apoDirectActive ? '重新同步并保持 0ms 直驱' : '一键挂载并开启 APO 0ms 直驱'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-cyan"
+                        disabled={busy}
+                        onClick={handleLaunchConfigurator}
+                      >
+                        <Sliders size={12} />
+                        打开 APO 设备选择器
+                      </button>
+                      {eqApo.installer_bundled && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={busy}
+                          onClick={handleLaunchBundledInstaller}
+                        >
+                          修复/重装内置安装包
+                        </button>
+                      )}
+                    </>
+                  )}
+                  <button type="button" className="btn btn-sm" disabled={busy} onClick={refreshSystemAudio}>
+                    <RefreshCw size={11} />
+                    刷新检测状态
+                  </button>
+                </div>
+
+                <details open={!eqApo.installed} style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                  <summary style={{ cursor: 'pointer', color: 'var(--text-primary)', fontWeight: 600 }}>
+                    3 步极简安装与使用说明（点此展开/收起）
+                  </summary>
+                  <ol style={{ margin: '6px 0 0 18px', padding: 0, display: 'grid', gap: 3, lineHeight: 1.55 }}>
+                    <li>点击上方「一键安装内置 Equalizer APO」，弹出系统授权点 <strong>是</strong>，一路 Next / Install（默认路径不动）。</li>
+                    <li>最后弹出的设备勾选窗里，<strong>只勾选你的耳机/小尾巴</strong>（如 <code>NICEHCK HiFi Audio</code>）→ 点 OK；重启提示选 <strong>稍后手动重启</strong>。</li>
+                    <li>回到这里点 <strong>刷新检测状态</strong> → 点 <strong>一键挂载并开启 APO 0ms 直驱</strong>，再把系统默认输出切回小尾巴并重启一次电脑即可永久生效（注：PEQ/防削波/声道平衡/声场宽度/微延迟/FIR 均走 0ms 直驱；若要体验胆味/BS2B/实时频谱可随时切回下方免驱模式）。</li>
+                  </ol>
+                </details>
               </div>
 
               {/* Direct Windows Hardware Volume Sliders */}
@@ -369,6 +678,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <span style={{ fontWeight: 700 }}>快捷音量直调（直接控制 Windows 底层设备音量）</span>
                   <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>再也不用去系统深处翻找小尾巴音量</span>
                 </div>
+
+                {!outVol && (
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', padding: '4px 2px' }}>
+                    正在读取 Windows 音频端点音量...
+                  </div>
+                )}
 
                 {outVol && (
                   <div style={{ display: 'grid', gap: 4, padding: '8px 10px', borderRadius: 7, background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}>
@@ -401,7 +716,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 )}
 
-                {draft.mode === 'loopback' && lbVol && (
+                {draft.mode === 'loopback' && !apoDirectActive && lbVol && (
                   <div style={{ display: 'grid', gap: 4, padding: '8px 10px', borderRadius: 7, background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <span style={{ fontWeight: 600, fontSize: 12, color: 'var(--accent-cyan)' }}>
@@ -441,13 +756,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               {/* Plain-Chinese Working Mode Picker */}
               <div className="card" style={{ display: 'grid', gap: 10 }}>
-                <span style={{ fontWeight: 700 }}>选择工作模式与音频设备</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={{ fontWeight: 700 }}>
+                    {apoDirectActive ? '备用实时音频引擎（如需听胆味 / BS2B / 实时频谱可切回）' : '选择工作模式与音频设备'}
+                  </span>
+                  {apoDirectActive && (
+                    <span className="badge badge-emerald">当前全局声音由上方 APO 0ms 直驱接管</span>
+                  )}
+                </div>
                 <div className="grid-3">
                   {[
                     {
                       id: 'loopback' as const,
-                      title: '全电脑实时调音 (推荐)',
-                      desc: '免装驱动！网易云、QQ音乐、B站、游戏全部实时生效。',
+                      title: '全电脑免驱模式 (胆味/频谱)',
+                      desc: '走软件 64-bit 全套引擎（支持胆味、BS2B 与实时频谱）。',
                     },
                     {
                       id: 'player' as const,
@@ -460,12 +782,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       desc: '适合已安装 VB-Cable 或外置专业录音接口的用户。',
                     },
                   ].map((m) => {
-                    const active = draft.mode === m.id;
+                    const active = !apoDirectActive && draft.mode === m.id;
                     return (
                       <button
                         key={m.id}
                         type="button"
-                        onClick={() => setDraft({ ...draft, mode: m.id })}
+                        onClick={() => setDraft({ ...draft, mode: m.id, eq_apo_auto_sync: m.id === 'loopback' ? false : draft.eq_apo_auto_sync })}
                         style={{
                           textAlign: 'left',
                           padding: 10,
@@ -681,11 +1003,88 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </>
           )}
 
-          {/* SECTION 3: INTERFACE, SHORTCUTS & LOCAL FILES */}
+          {/* SECTION 3: INTERFACE, THEME SWITCHER, SHORTCUTS & LOCAL FILES */}
           {section === 'interface' && (
             <>
               <div className="card" style={{ display: 'grid', gap: 10 }}>
-                <span style={{ fontWeight: 700, fontSize: 13 }}>频响画布显示习惯</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontWeight: 700, fontSize: 13 }}>界面配色主题（全系零黄味 · 实时切换）</span>
+                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>点顶部调色盘图标也可随时轮换</span>
+                </div>
+                <div className="grid-2">
+                  {[
+                    { id: 'titanium' as const, title: '冷冽钛银 · 冰川蓝', desc: '哑光黑底 + 银白与冰川蓝精密曲线', bg: '#111419', dot1: '#6cb6f8', dot2: '#eef2f7' },
+                    { id: 'mono' as const, title: '极简纯黑白灰', desc: '纯碳黑曜石 + 高对比纯白曲线（工业极简）', bg: '#101012', dot1: '#ffffff', dot2: '#71717a' },
+                    { id: 'violet' as const, title: '深空炭黑 · 靛蓝微紫', desc: '冷静沉稳的深空暗底 + 柔和星云蓝紫', bg: '#111119', dot1: '#9d8cff', dot2: '#7cc4fa' },
+                    { id: 'ceramic' as const, title: '清晨陶瓷浅色', desc: '温润浅灰白实体面板 + 钴蓝高对比曲线', bg: '#f5f7fa', dot1: '#2563eb', dot2: '#141923' },
+                  ].map((t) => {
+                    const active = uiPrefs.theme === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => onUpdateUiPrefs({ theme: t.id })}
+                        style={{
+                          textAlign: 'left',
+                          padding: '10px 11px',
+                          borderRadius: 8,
+                          cursor: 'pointer',
+                          border: `1px solid ${active ? 'var(--border-gold)' : 'var(--border-subtle)'}`,
+                          background: active ? 'var(--accent-gold-dim)' : 'var(--bg-input)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                        }}
+                      >
+                        <div style={{ display: 'grid', gap: 2 }}>
+                          <span style={{ fontWeight: 700, fontSize: 12, color: active ? 'var(--accent-gold-bright)' : 'var(--text-primary)' }}>
+                            {t.title}
+                          </span>
+                          <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{t.desc}</span>
+                        </div>
+                        <div
+                          aria-hidden="true"
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            padding: '5px 7px',
+                            borderRadius: 999,
+                            background: t.bg,
+                            border: '1px solid var(--border-strong)',
+                            flexShrink: 0,
+                          }}
+                        >
+                          <span style={{ width: 9, height: 9, borderRadius: '50%', background: t.dot1 }} />
+                          <span style={{ width: 9, height: 9, borderRadius: '50%', background: t.dot2 }} />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="card" style={{ display: 'grid', gap: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontWeight: 700, fontSize: 13 }}>频响画布与控台布局</span>
+                  <div className="segmented" role="group" aria-label="控台停靠位置">
+                    <button
+                      type="button"
+                      className={(uiPrefs.sidebarSide || 'left') === 'left' ? 'active' : ''}
+                      onClick={() => onUpdateUiPrefs({ sidebarSide: 'left' })}
+                    >
+                      控台放左侧
+                    </button>
+                    <button
+                      type="button"
+                      className={uiPrefs.sidebarSide === 'right' ? 'active' : ''}
+                      onClick={() => onUpdateUiPrefs({ sidebarSide: 'right' })}
+                    >
+                      控台放右侧
+                    </button>
+                  </div>
+                </div>
                 <div className="grid-2">
                   <label className="switch">
                     <input
@@ -701,7 +1100,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       checked={uiPrefs.showBandFill}
                       onChange={(e) => onUpdateUiPrefs({ showBandFill: e.target.checked })}
                     />
-                    <span>显示选中频段的金色包络阴影</span>
+                    <span>显示选中频段的单段包络阴影</span>
                   </label>
                   <label className="switch">
                     <input
@@ -720,6 +1119,181 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <span>永久隐藏画布底部连接提示条</span>
                   </label>
                 </div>
+              </div>
+
+              <div className="card" style={{ display: 'grid', gap: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <span style={{ fontWeight: 700, fontSize: 13 }}>系统托盘常驻与开机自启</span>
+                  <span className={`badge ${desktopCfg?.tray_active ? 'badge-emerald' : 'badge-gold'}`}>
+                    {desktopCfg?.tray_active ? '托盘已常驻' : desktopCfg?.tray_supported ? '桌面端可用' : '浏览器模式'}
+                  </span>
+                </div>
+                {desktopCfg ? (
+                  <div style={{ display: 'grid', gap: 9 }}>
+                    <label className="switch" style={{ display: 'flex', width: '100%', justifyContent: 'space-between' }}>
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: 12 }}>关闭窗口时最小化到系统托盘（推荐）</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                          点右上角 × 仅收起界面，不中断音频与快捷键；右键托盘图标可快速切换预设或彻底退出。
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={desktopCfg.close_to_tray}
+                        onChange={(e) =>
+                          void persistDesktopSettings({ ...desktopCfg, close_to_tray: e.target.checked })
+                        }
+                      />
+                    </label>
+                    <label className="switch" style={{ display: 'flex', width: '100%', justifyContent: 'space-between', paddingTop: 7, borderTop: '1px solid var(--border-subtle)' }}>
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: 12 }}>开机自动启动 CrestEQ</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                          写入当前用户启动项（免管理员权限），登录 Windows 后自动保持调音与快捷键就绪。
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={desktopCfg.autostart}
+                        onChange={(e) =>
+                          void persistDesktopSettings({ ...desktopCfg, autostart: e.target.checked })
+                        }
+                      />
+                    </label>
+                    <label className="switch" style={{ display: 'flex', width: '100%', justifyContent: 'space-between', opacity: desktopCfg.autostart ? 1 : 0.65 }}>
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: 12 }}>开机自启时静默收进托盘</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                          不弹窗打扰桌面，双击桌面图标或按显示快捷键即可随时唤出界面。
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={desktopCfg.start_minimized}
+                        onChange={(e) =>
+                          void persistDesktopSettings({ ...desktopCfg, start_minimized: e.target.checked })
+                        }
+                      />
+                    </label>
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>正在读取桌面常驻状态...</div>
+                )}
+              </div>
+
+              <div className="card" style={{ display: 'grid', gap: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                    <Keyboard size={14} style={{ color: 'var(--accent-gold)' }} />
+                    <span style={{ fontWeight: 700, fontSize: 13 }}>全局快捷键（后台 / 游戏 / 全屏随时盲切）</span>
+                  </div>
+                  {desktopCfg && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        style={{ minHeight: 24, padding: '0 8px', fontSize: 11 }}
+                        onClick={() => {
+                          setRecordingHotkeyId(null);
+                          void persistDesktopSettings({
+                            ...desktopCfg,
+                            hotkeys_enabled: true,
+                            hotkeys: desktopCfg.hotkeys.map((h) => ({
+                              ...h,
+                              combo: DEFAULT_HOTKEY_MAP[h.id] || h.combo,
+                              enabled: true,
+                            })),
+                          });
+                        }}
+                      >
+                        <RotateCcw size={11} />
+                        恢复默认
+                      </button>
+                      <label className="switch">
+                        <input
+                          type="checkbox"
+                          checked={desktopCfg.hotkeys_enabled}
+                          onChange={(e) =>
+                            void persistDesktopSettings({ ...desktopCfg, hotkeys_enabled: e.target.checked })
+                          }
+                        />
+                        <span style={{ fontSize: 11.5 }}>总开关</span>
+                      </label>
+                    </div>
+                  )}
+                </div>
+
+                {desktopCfg && (
+                  <div style={{ display: 'grid', gap: 6, opacity: desktopCfg.hotkeys_enabled ? 1 : 0.58 }}>
+                    {desktopCfg.hotkeys.map((hk: HotkeyStatusItem) => {
+                      const isRec = recordingHotkeyId === hk.id;
+                      const badgeCls =
+                        hk.status === 'registered'
+                          ? 'badge-emerald'
+                          : hk.status === 'error'
+                            ? 'badge-crimson'
+                            : 'badge-gold';
+                      const badgeTxt =
+                        hk.status === 'registered'
+                          ? '已生效'
+                          : hk.status === 'error'
+                            ? '被占用'
+                            : hk.status === 'pending'
+                              ? '桌面端启用'
+                              : '已停用';
+                      return (
+                        <div
+                          key={hk.id}
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: '1fr auto auto auto',
+                            alignItems: 'center',
+                            gap: 8,
+                            padding: '6px 9px',
+                            borderRadius: 7,
+                            background: 'var(--bg-input)',
+                            border: `1px solid ${isRec ? 'var(--border-gold)' : 'var(--border-subtle)'}`,
+                          }}
+                        >
+                          <span style={{ fontSize: 12, color: 'var(--text-primary)' }}>{hk.label}</span>
+                          <button
+                            type="button"
+                            className={`btn btn-sm mono ${isRec ? 'btn-active-gold' : ''}`}
+                            style={{ minWidth: 128, minHeight: 25, fontSize: 11, justifyContent: 'center' }}
+                            onClick={() => setRecordingHotkeyId(isRec ? null : hk.id)}
+                            title={isRec ? '请按下新的组合键（按 Esc 取消）' : '点击后按下键盘组合键修改'}
+                          >
+                            {isRec ? '请按键 (Esc取消)' : hk.combo}
+                          </button>
+                          <span
+                            className={`badge ${badgeCls}`}
+                            style={{ minWidth: 56, justifyContent: 'center' }}
+                            title={hk.error || undefined}
+                          >
+                            {badgeTxt}
+                          </span>
+                          <label className="switch" aria-label={`启用 ${hk.label}`}>
+                            <input
+                              type="checkbox"
+                              checked={hk.enabled}
+                              onChange={(e) =>
+                                void persistDesktopSettings({
+                                  ...desktopCfg,
+                                  hotkeys: desktopCfg.hotkeys.map((row) =>
+                                    row.id === hk.id ? { ...row, enabled: e.target.checked } : row
+                                  ),
+                                })
+                              }
+                            />
+                          </label>
+                        </div>
+                      );
+                    })}
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', paddingTop: 2 }}>
+                      点击按键框即可录制新组合键（支持 Ctrl / Alt / Shift / Win + 字母、数字、F1–F24、方括号等）。
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="card" style={{ display: 'grid', gap: 8 }}>
@@ -803,13 +1377,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <button type="button" className="btn btn-sm btn-gold" disabled={busy} onClick={() => handleSyncApo(false)}>
+                  {!eqApo.installed && eqApo.installer_bundled && (
+                    <button type="button" className="btn btn-sm btn-gold" disabled={busy} onClick={handleLaunchBundledInstaller}>
+                      <PackageCheck size={12} />
+                      一键安装内置 Equalizer APO
+                    </button>
+                  )}
+                  {eqApo.installed && (
+                    <button type="button" className="btn btn-sm btn-gold" disabled={busy} onClick={handleEnableApoDirect}>
+                      <Zap size={12} />
+                      一键开启 APO 0ms 直驱
+                    </button>
+                  )}
+                  <button type="button" className="btn btn-sm" disabled={busy} onClick={() => handleSyncApo(false)}>
                     <CheckCircle2 size={12} />
                     立即同步 PEQ
                   </button>
                   <button type="button" className="btn btn-sm btn-cyan" disabled={busy} onClick={() => handleSyncApo(true)}>
                     同步 PEQ + FIR WAV
                   </button>
+                  {eqApo.installed && (
+                    <button type="button" className="btn btn-sm" disabled={busy} onClick={handleLaunchConfigurator}>
+                      <Sliders size={12} />
+                      打开设备选择器
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn btn-sm"
@@ -820,7 +1412,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onEqApoUpdated(await api.getApoStatus());
                     }}
                   >
-                    一键挂载到 config.txt
+                    仅挂载 config.txt
                   </button>
                 </div>
               </div>
@@ -829,7 +1421,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="card" style={{ display: 'grid', gap: 8 }}>
                   <span style={{ fontWeight: 700 }}>导出到其他设备 / App</span>
                   <div style={{ display: 'flex', gap: 6 }}>
-                    <a className="btn btn-sm btn-gold" style={{ flex: 1, textDecoration: 'none' }} href="/api/peq/export/apo" download="AuraTune_EqualizerAPO.txt">
+                    <a className="btn btn-sm btn-gold" style={{ flex: 1, textDecoration: 'none' }} href="/api/peq/export/apo" download="CrestEQ_EqualizerAPO.txt">
                       <Download size={12} />
                       Equalizer APO .txt
                     </a>
@@ -838,7 +1430,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </button>
                   </div>
                   <div style={{ display: 'flex', gap: 6 }}>
-                    <a className="btn btn-sm btn-cyan" style={{ flex: 1, textDecoration: 'none' }} href="/api/peq/export/wavelet" download="AuraTune_Wavelet_GraphicEQ.txt">
+                    <a className="btn btn-sm btn-cyan" style={{ flex: 1, textDecoration: 'none' }} href="/api/peq/export/wavelet" download="CrestEQ_Wavelet_GraphicEQ.txt">
                       <Download size={12} />
                       安卓 Wavelet GraphicEQ
                     </a>
@@ -847,7 +1439,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </button>
                   </div>
                   <div style={{ display: 'flex', gap: 6 }}>
-                    <a className="btn btn-sm" style={{ flex: 1, textDecoration: 'none' }} href="/api/peq/export/dac-json" download="AuraTune_DAC_PEQ.json">
+                    <a className="btn btn-sm" style={{ flex: 1, textDecoration: 'none' }} href="/api/peq/export/dac-json" download="CrestEQ_DAC_PEQ.json">
                       <Download size={12} />
                       小尾巴 / Roon PEQ JSON
                     </a>
@@ -879,6 +1471,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
         </div>
       </div>
+        </>
+      )}
     </dialog>
   );
 };

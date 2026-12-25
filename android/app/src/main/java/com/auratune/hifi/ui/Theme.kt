@@ -6,25 +6,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 object AuraColors {
-    val Chassis = Color(0xFF090B10)
-    val Panel = Color(0xFF10141D)
-    val Card = Color(0xFF151B27)
-    val Elevated = Color(0xFF1E2638)
-    val Border = Color(0x22FFFFFF)
-    val Gold = Color(0xFFF5B851)
-    val GoldDim = Color(0x28F5B851)
-    val Cyan = Color(0xFF38D9F5)
-    val CyanDim = Color(0x2438D9F5)
-    val Emerald = Color(0xFF2DD4BF)
-    val Crimson = Color(0xFFFB4F66)
-    val TextPrimary = Color(0xFFEEF2F8)
-    val TextSecondary = Color(0xFF98A4B8)
-    val TextMuted = Color(0xFF647188)
+    val Chassis = Color(0xFF0B0D10)
+    val Panel = Color(0xFF111419)
+    val Card = Color(0xFF161A21)
+    val Elevated = Color(0xFF20252F)
+    val Border = Color(0x1EFFFFFF)
+    val Gold = Color(0xFF6CB6F8)      // Glacier Ice Blue (Zero-Yellow Titanium Ice theme)
+    val GoldDim = Color(0x246CB6F8)
+    val Cyan = Color(0xFF7DD3FC)
+    val CyanDim = Color(0x227DD3FC)
+    val Emerald = Color(0xFF34D399)
+    val Crimson = Color(0xFFF4667A)
+    val TextPrimary = Color(0xFFEEF2F7)
+    val TextSecondary = Color(0xFF9AA6B8)
+    val TextMuted = Color(0xFF687488)
 }
 
 private val AuraColorScheme = darkColorScheme(
     primary = AuraColors.Gold,
-    onPrimary = Color(0xFF10131A),
+    onPrimary = Color(0xFF09111A),
     secondary = AuraColors.Cyan,
     onSecondary = Color(0xFF07131A),
     tertiary = AuraColors.Emerald,

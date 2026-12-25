@@ -1,4 +1,4 @@
-"""FastAPI REST + 30Hz WebSocket Telemetry Server powering AuraTune Studio."""
+"""FastAPI REST + 30Hz WebSocket Telemetry Server powering CrestEQ."""
 from __future__ import annotations
 
 import asyncio
@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from backend.audio.engine import AudioEngineController
 from backend.audio.eq_apo import EqualizerApoManager
 from backend.audio.win_volume import list_render_endpoint_volumes, set_render_endpoint_volume
+from backend.desktop import DesktopController, DesktopSettings, HotkeyBindingConfig
 from backend.autoeq.database import (
     export_equalizer_apo_text,
     export_portable_dac_json,
@@ -46,7 +47,7 @@ def _resolve_app_data_root() -> Path:
     # Use portable directory next to .exe when writable; otherwise fall back to %APPDATA%
     if os.access(exe_dir, os.W_OK):
         return exe_dir
-    appdata = Path(os.environ.get("APPDATA", str(Path.home()))) / "AuraTuneStudio"
+    appdata = Path(os.environ.get("APPDATA", str(Path.home()))) / "CrestEQ"
     appdata.mkdir(parents=True, exist_ok=True)
     return appdata
 
@@ -102,6 +103,10 @@ class ApoSyncRequest(BaseModel):
     include_fir_wav: bool = False
 
 
+class ApoDirectModeRequest(BaseModel):
+    device_selector: Optional[str] = None
+
+
 class EndpointVolumeRequest(BaseModel):
     endpoint_id: str
     volume_pct: Optional[int] = None
@@ -112,12 +117,21 @@ class OpenFolderRequest(BaseModel):
     target: Literal["presets", "exports"] = "presets"
 
 
+class DesktopSettingsUpdateRequest(BaseModel):
+    close_to_tray: bool = True
+    autostart: bool = False
+    start_minimized: bool = True
+    hotkeys_enabled: bool = True
+    hotkeys: dict[str, HotkeyBindingConfig] = {}
+
+
 def create_app() -> tuple[FastAPI, MasterDspEngine, AudioEngineController, EqualizerApoManager]:
     dsp = MasterDspEngine(fs=48000.0, block_size=512)
     audio = AudioEngineController(dsp)
-    eq_apo = EqualizerApoManager(PROJECT_ROOT)
+    eq_apo = EqualizerApoManager(PROJECT_ROOT, bundle_root=BUNDLE_ROOT)
+    desktop = DesktopController(APP_DATA_ROOT / "desktop_settings.json")
 
-    app = FastAPI(title="AuraTune Studio API", version="1.0.0")
+    app = FastAPI(title="CrestEQ API", version="2.0.0")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -126,6 +140,15 @@ def create_app() -> tuple[FastAPI, MasterDspEngine, AudioEngineController, Equal
         allow_headers=["*"],
     )
 
+    @app.middleware("http")
+    async def no_cache_html(request, call_next):
+        response = await call_next(request)
+        ct = response.headers.get("content-type", "")
+        if "text/html" in ct or request.url.path == "/":
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+            response.headers["Pragma"] = "no-cache"
+        return response
+
     def _maybe_auto_sync_apo() -> None:
         if audio.routing.eq_apo_auto_sync:
             eq_apo.sync_profile(
@@ -133,11 +156,124 @@ def create_app() -> tuple[FastAPI, MasterDspEngine, AudioEngineController, Equal
                 fs=dsp.fs,
                 device_selector=audio.routing.eq_apo_device_selector,
                 bypass=dsp.state.bypass,
+                output_gain_db=dsp.state.output_gain_db,
             )
+
+    def _read_presets_list() -> list[dict]:
+        out = []
+        for f in sorted(PRESETS_DIR.glob("*.json")):
+            try:
+                data = json.loads(f.read_text(encoding="utf-8"))
+                out.append({
+                    "id": f.stem,
+                    "name": data.get("name", f.stem),
+                    "category": data.get("category", ""),
+                    "description": data.get("description", ""),
+                    "headphone_model": data.get("headphone_model", ""),
+                    "profile": data,
+                })
+            except Exception:
+                continue
+        return out
+
+    def _find_active_dac_endpoint() -> Optional[dict]:
+        eps = list_render_endpoint_volumes()
+        if not eps:
+            return None
+        apo_sel = (audio.routing.eq_apo_device_selector or "").strip().lower()
+        out_name = (audio.status().get("output_device_name") or "").strip().lower()
+        for hint in (apo_sel, out_name):
+            if hint and hint != "all":
+                matched = next((e for e in eps if hint in e["name"].lower() or e["name"].lower() in hint), None)
+                if matched:
+                    return matched
+        return next((e for e in eps if e.get("is_default")), eps[0])
+
+    def _perform_desktop_action(action: str, arg=None) -> Optional[str]:
+        """Handle DSP/audio actions dispatched from Windows Tray menu or Global Hotkeys."""
+        if action == "toggle_bypass":
+            st = dsp.state.model_copy(deep=True)
+            st.bypass = not st.bypass
+            dsp.update_state(st)
+            _maybe_auto_sync_apo()
+            msg = "已切换：原声对比（DSP 旁通）" if st.bypass else "已切换：DSP 调音生效"
+            desktop.emit_external_event(msg)
+            return msg
+        if action == "toggle_slot":
+            st = dsp.state.model_copy(deep=True)
+            st.active_slot = "B" if st.active_slot == "A" else "A"
+            dsp.update_state(st)
+            _maybe_auto_sync_apo()
+            prof = st.slot_a if st.active_slot == "A" else st.slot_b
+            msg = f"已切换至 Slot {st.active_slot}：{prof.name}"
+            desktop.emit_external_event(msg)
+            return msg
+        if action == "switch_slot" and arg in ("A", "B"):
+            st = dsp.state.model_copy(deep=True)
+            st.active_slot = arg
+            dsp.update_state(st)
+            _maybe_auto_sync_apo()
+            prof = st.slot_a if st.active_slot == "A" else st.slot_b
+            msg = f"已切换至 Slot {st.active_slot}：{prof.name}"
+            desktop.emit_external_event(msg)
+            return msg
+        if action in ("prev_preset", "next_preset"):
+            items = _read_presets_list()
+            if not items:
+                return None
+            active_name = dsp.active_profile().name
+            cur_idx = next((i for i, item in enumerate(items) if item["name"] == active_name), -1)
+            delta = -1 if action == "prev_preset" else 1
+            next_idx = 0 if cur_idx == -1 else (cur_idx + delta) % len(items)
+            chosen = items[next_idx]
+            st = dsp.state.model_copy(deep=True)
+            prof = DspProfile.model_validate(chosen["profile"])
+            if st.active_slot == "A":
+                st.slot_a = prof
+            else:
+                st.slot_b = prof
+            dsp.update_state(st)
+            _maybe_auto_sync_apo()
+            msg = f"已切换预设：{chosen['name']}"
+            desktop.emit_external_event(msg)
+            return msg
+        if action == "toggle_mute":
+            ep = _find_active_dac_endpoint()
+            if not ep:
+                return None
+            next_muted = not bool(ep.get("muted", False))
+            set_render_endpoint_volume(ep["id"], muted=next_muted)
+            short_name = ep["name"].replace("扬声器 (", "").rstrip(")")
+            msg = f"已{'静音' if next_muted else '取消静音'}：{short_name}"
+            desktop.emit_external_event(msg)
+            return msg
+        if action == "toggle_autostart":
+            cur = desktop.settings.model_copy(deep=True)
+            cur.autostart = not cur.autostart
+            _, msg = desktop.update_settings(cur)
+            desktop.emit_external_event(msg)
+            return msg
+        return None
+
+    def _tray_snapshot() -> dict:
+        ep = _find_active_dac_endpoint()
+        st = dsp.state
+        return {
+            "bypass": st.bypass,
+            "active_slot": st.active_slot,
+            "active_name": dsp.active_profile().name,
+            "slot_a_name": st.slot_a.name,
+            "slot_b_name": st.slot_b.name,
+            "muted": bool(ep.get("muted", False)) if ep else False,
+        }
+
+    app.state.desktop = desktop
+    app.state.perform_desktop_action = _perform_desktop_action
+    desktop.bind_handlers(action_handler=lambda a, arg=None: _perform_desktop_action(a, arg), snapshot_provider=_tray_snapshot)
 
     @app.get("/api/health")
     def health() -> dict:
-        return {"ok": True, "version": "1.0.0"}
+        return {"ok": True, "version": "2.0.0"}
 
     @app.get("/api/state")
     def get_state() -> dict:
@@ -151,6 +287,7 @@ def create_app() -> tuple[FastAPI, MasterDspEngine, AudioEngineController, Equal
     def put_state(new_state: DspMasterState) -> dict:
         res = dsp.update_state(new_state)
         _maybe_auto_sync_apo()
+        desktop.refresh_tray_tooltip()
         return {
             **res,
             "audio": audio.status(),
@@ -161,6 +298,7 @@ def create_app() -> tuple[FastAPI, MasterDspEngine, AudioEngineController, Equal
     def copy_slot(req: SlotCopyRequest) -> dict:
         res = dsp.copy_slot(req.src, req.dst)
         _maybe_auto_sync_apo()
+        desktop.refresh_tray_tooltip()
         return res
 
     @app.post("/api/meters/reset")
@@ -270,7 +408,7 @@ def create_app() -> tuple[FastAPI, MasterDspEngine, AudioEngineController, Equal
         txt = export_equalizer_apo_text(prof.peq, dsp.fs, prof.name, device_selector=device)
         return PlainTextResponse(
             txt,
-            headers={"Content-Disposition": 'attachment; filename="AuraTune_EqualizerAPO.txt"'},
+            headers={"Content-Disposition": 'attachment; filename="CrestEQ_EqualizerAPO.txt"'},
         )
 
     @app.get("/api/peq/export/wavelet", response_class=PlainTextResponse)
@@ -279,7 +417,7 @@ def create_app() -> tuple[FastAPI, MasterDspEngine, AudioEngineController, Equal
         txt = export_wavelet_graphic_eq(prof.peq, dsp.fs)
         return PlainTextResponse(
             txt,
-            headers={"Content-Disposition": 'attachment; filename="AuraTune_Wavelet_GraphicEQ.txt"'},
+            headers={"Content-Disposition": 'attachment; filename="CrestEQ_Wavelet_GraphicEQ.txt"'},
         )
 
     @app.get("/api/peq/export/dac-json", response_class=PlainTextResponse)
@@ -289,7 +427,7 @@ def create_app() -> tuple[FastAPI, MasterDspEngine, AudioEngineController, Equal
         return PlainTextResponse(
             txt,
             media_type="application/json",
-            headers={"Content-Disposition": 'attachment; filename="AuraTune_DAC_PEQ.json"'},
+            headers={"Content-Disposition": 'attachment; filename="CrestEQ_DAC_PEQ.json"'},
         )
 
     @app.get("/api/peq/export/fir-wav")
@@ -300,7 +438,7 @@ def create_app() -> tuple[FastAPI, MasterDspEngine, AudioEngineController, Equal
     ) -> Response:
         prof = dsp.active_profile()
         wav_bytes = export_peq_to_fir_wav(prof.peq, fs=fs, taps=taps, phase_mode=phase)
-        fname = f"AuraTune_FIR_{phase}_{taps}taps_{fs}Hz.wav"
+        fname = f"CrestEQ_FIR_{phase}_{taps}taps_{fs}Hz.wav"
         return Response(
             content=wav_bytes,
             media_type="audio/wav",
@@ -362,7 +500,18 @@ def create_app() -> tuple[FastAPI, MasterDspEngine, AudioEngineController, Equal
 
     @app.post("/api/audio/routing")
     def audio_routing(cfg: AudioRoutingConfig) -> dict:
-        return audio.update_routing(cfg, restart=True)
+        st = audio.update_routing(cfg, restart=True)
+        if cfg.eq_apo_auto_sync:
+            _maybe_auto_sync_apo()
+        elif cfg.mode in ("loopback", "bridge") and eq_apo.get_status().get("include_hooked"):
+            # Prevent double-EQ on the DAC when switching from APO Direct Mode to Loopback/Bridge DSP
+            eq_apo.sync_profile(
+                dsp.active_profile(),
+                fs=dsp.fs,
+                device_selector=cfg.eq_apo_device_selector,
+                bypass=True,
+            )
+        return st
 
     @app.post("/api/audio/start")
     def audio_start() -> dict:
@@ -374,6 +523,14 @@ def create_app() -> tuple[FastAPI, MasterDspEngine, AudioEngineController, Equal
 
     @app.post("/api/audio/quick-global")
     def audio_quick_global() -> dict:
+        if eq_apo.get_status().get("include_hooked"):
+            audio.routing.eq_apo_auto_sync = False
+            eq_apo.sync_profile(
+                dsp.active_profile(),
+                fs=dsp.fs,
+                device_selector=audio.routing.eq_apo_device_selector,
+                bypass=True,
+            )
         return audio.enable_quick_global_loopback()
 
     @app.post("/api/system/open-sound-settings")
@@ -429,7 +586,7 @@ def create_app() -> tuple[FastAPI, MasterDspEngine, AudioEngineController, Equal
     def put_generator(cfg: GeneratorState) -> dict:
         return audio.update_generator(cfg)
 
-    # --- Equalizer APO Live Sync ---
+    # --- Equalizer APO Live Sync & Built-In Offline Installer ---
     @app.get("/api/eq-apo/status")
     def apo_status() -> dict:
         return eq_apo.get_status()
@@ -442,30 +599,96 @@ def create_app() -> tuple[FastAPI, MasterDspEngine, AudioEngineController, Equal
             device_selector=req.device_selector,
             bypass=dsp.state.bypass,
             include_fir_wav=req.include_fir_wav,
+            output_gain_db=dsp.state.output_gain_db,
         )
 
     @app.post("/api/eq-apo/install-include")
     def apo_install_include() -> dict:
         return eq_apo.install_include_hook()
 
+    @app.post("/api/eq-apo/launch-installer")
+    def apo_launch_installer() -> dict:
+        return eq_apo.launch_bundled_installer()
+
+    @app.post("/api/eq-apo/launch-configurator")
+    def apo_launch_configurator() -> dict:
+        return eq_apo.launch_configurator()
+
+    @app.post("/api/eq-apo/enable-direct-mode")
+    def apo_enable_direct_mode(req: Optional[ApoDirectModeRequest] = None) -> dict:
+        apo_st = eq_apo.get_status()
+        if not apo_st["installed"]:
+            return {
+                "ok": False,
+                "message": "尚未检测到 Equalizer APO，请先点击「一键安装内置 Equalizer APO」。",
+                "audio": audio.status(),
+                "eq_apo": apo_st,
+            }
+
+        hook_res = eq_apo.install_include_hook()
+        if not hook_res.get("ok"):
+            return {
+                "ok": False,
+                "message": hook_res.get("message", "挂载 config.txt 失败"),
+                "audio": audio.status(),
+                "eq_apo": eq_apo.get_status(),
+            }
+
+        selector = (req.device_selector.strip() if (req and req.device_selector and req.device_selector.strip()) else "")
+        if not selector:
+            selector = apo_st.get("recommended_device_selector") or "all"
+
+        audio.routing.eq_apo_auto_sync = True
+        audio.routing.eq_apo_device_selector = selector
+        audio.routing.mode = "player"
+        audio.stop()
+
+        synced = eq_apo.sync_profile(
+            dsp.active_profile(),
+            fs=dsp.fs,
+            device_selector=selector,
+            bypass=dsp.state.bypass,
+            output_gain_db=dsp.state.output_gain_db,
+        )
+        # Attach zero-latency read-only WASAPI Loopback monitor so live RTA & Peak meters keep dancing!
+        audio.start_apo_monitor(selector)
+        msg = (
+            f"已开启 Equalizer APO 0ms 直驱模式（绑定设备：{selector}）！现在可直接将 Windows 默认输出设为该耳机，无需再切设备。"
+            if not synced.get("last_sync_error")
+            else f"直驱同步提示：{synced['last_sync_error']}"
+        )
+        return {
+            "ok": not bool(synced.get("last_sync_error")),
+            "message": msg,
+            "audio": audio.status(),
+            "eq_apo": synced,
+        }
+
+    # --- Desktop Shell: System Tray, Autostart & Global Hotkeys ---
+    @app.get("/api/desktop/settings")
+    def get_desktop_settings() -> dict:
+        return desktop.get_public_payload()
+
+    @app.put("/api/desktop/settings")
+    def put_desktop_settings(req: DesktopSettingsUpdateRequest) -> dict:
+        try:
+            payload, message = desktop.update_settings(
+                DesktopSettings(
+                    close_to_tray=req.close_to_tray,
+                    autostart=req.autostart,
+                    start_minimized=req.start_minimized,
+                    hotkeys_enabled=req.hotkeys_enabled,
+                    hotkeys=req.hotkeys,
+                )
+            )
+            return {**payload, "message": message}
+        except (ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
     # --- User Preset Library ---
     @app.get("/api/presets")
     def list_presets() -> list[dict]:
-        out = []
-        for f in sorted(PRESETS_DIR.glob("*.json")):
-            try:
-                data = json.loads(f.read_text(encoding="utf-8"))
-                out.append({
-                    "id": f.stem,
-                    "name": data.get("name", f.stem),
-                    "category": data.get("category", ""),
-                    "description": data.get("description", ""),
-                    "headphone_model": data.get("headphone_model", ""),
-                    "profile": data,
-                })
-            except Exception:
-                continue
-        return out
+        return _read_presets_list()
 
     @app.post("/api/presets")
     def save_preset(req: PresetSaveRequest) -> dict:
@@ -484,28 +707,70 @@ def create_app() -> tuple[FastAPI, MasterDspEngine, AudioEngineController, Equal
             path.unlink()
         return {"ok": True}
 
-    # --- Real-Time 30Hz Telemetry WebSocket ---
+    # --- Real-Time Visibility-Aware Telemetry WebSocket ---
     @app.websocket("/ws/telemetry")
     async def ws_telemetry(ws: WebSocket) -> None:
         await ws.accept()
+        client_visible = True
+        last_sent_rev = desktop.state_rev
+        wake_event = asyncio.Event()
+
+        async def _reader() -> None:
+            nonlocal client_visible
+            try:
+                while True:
+                    msg = await ws.receive_json()
+                    if isinstance(msg, dict) and "visible" in msg:
+                        next_vis = bool(msg["visible"])
+                        if next_vis != client_visible:
+                            client_visible = next_vis
+                            wake_event.set()
+            except Exception:
+                pass
+
+        reader_task = asyncio.create_task(_reader())
         try:
             while True:
+                if not client_visible:
+                    # Window hidden/minimized: skip 8192-FFT completely, only notify state_rev changes
+                    cur_rev = desktop.state_rev
+                    if cur_rev != last_sent_rev:
+                        last_sent_rev = cur_rev
+                        await ws.send_json({
+                            "heartbeat": True,
+                            "state_rev": cur_rev,
+                            "desktop_event": desktop.last_event_message,
+                        })
+                    try:
+                        await asyncio.wait_for(wake_event.wait(), timeout=0.45)
+                        wake_event.clear()
+                    except asyncio.TimeoutError:
+                        pass
+                    continue
+
                 snap = dsp.analyzer.snapshot()
                 st_audio = audio.status()
+                cur_rev = desktop.state_rev
+                last_sent_rev = cur_rev
                 payload = {
                     **snap,
                     "running": st_audio["running"],
+                    "monitor_active": st_audio.get("monitor_active", False),
                     "player_pos_s": st_audio["player"]["position_s"],
                     "player_playing": st_audio["player"]["playing"],
                     "sweep_freq": st_audio["generator"]["current_freq"],
                     "gen_enabled": st_audio["generator"]["enabled"],
                     "gen_mode": st_audio["generator"]["mode"],
                     "xrun_count": st_audio["xrun_count"],
+                    "state_rev": cur_rev,
+                    "desktop_event": desktop.last_event_message,
                 }
                 await ws.send_json(payload)
-                await asyncio.sleep(0.033)  # ~30 fps silky telemetry
+                await asyncio.sleep(0.036)  # ~28 fps silky telemetry
         except (WebSocketDisconnect, Exception):
             pass
+        finally:
+            reader_task.cancel()
 
     # Serve production frontend if built
     if FRONTEND_DIST.exists():

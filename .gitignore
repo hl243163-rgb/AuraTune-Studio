@@ -9,6 +9,7 @@ __pycache__/
 # Packaging & build outputs
 build/
 dist/
+assets/installers/
 *.zip
 *.exe
 *.apk
@@ -25,6 +26,8 @@ frontend/.vite/
 
 # Runtime local exports & logs
 exports/
+desktop_settings.json
+webview_data/
 *.log
 .DS_Store
 Thumbs.db

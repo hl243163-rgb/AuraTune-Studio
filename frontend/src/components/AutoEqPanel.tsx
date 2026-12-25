@@ -227,7 +227,7 @@ export const AutoEqPanel: React.FC<AutoEqPanelProps> = ({
         <div style={{ display: 'grid', gap: 9 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <span style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <Sparkles size={14} color="#38d9f5" />
+              <Sparkles size={14} color="var(--accent-cyan)" />
               目标曲线与个人口味微调
             </span>
             {currentOverlay?.rmse_after_db !== undefined && (
@@ -344,9 +344,9 @@ export const AutoEqPanel: React.FC<AutoEqPanelProps> = ({
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
           <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-            <span style={{ color: '#a78bfa' }}>虚线紫</span>=耳机原频响 ·{' '}
-            <span style={{ color: '#38d9f5' }}>虚线青</span>=目标曲线 ·{' '}
-            <span style={{ color: '#2dd4bf' }}>实线绿</span>=校正后预测频响
+            <span style={{ color: 'var(--accent-violet)' }}>虚线紫</span>=耳机原频响 ·{' '}
+            <span style={{ color: 'var(--accent-cyan)' }}>虚线青</span>=目标曲线 ·{' '}
+            <span style={{ color: 'var(--accent-emerald)' }}>实线绿</span>=校正后预测频响
           </div>
           <button
             type="button"

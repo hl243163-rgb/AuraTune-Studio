@@ -1,7 +1,7 @@
 [project]
 name = "auratune-hifi"
-version = "1.3.0"
-description = "AuraTune Studio — Desktop 64-bit Hi-Fi Wired Headphone Tuning & Acoustic DSP Workstation"
+version = "2.0.0"
+description = "CrestEQ — Desktop 64-bit Hi-Fi Wired Headphone Tuning & Acoustic DSP Workstation"
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.0.0",

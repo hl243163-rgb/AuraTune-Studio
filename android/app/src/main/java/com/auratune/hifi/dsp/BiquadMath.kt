@@ -214,7 +214,7 @@ object BiquadMath {
     fun exportEqualizerApo(profile: TuningProfile): String {
         val pre = effectivePreampDb(profile)
         val sb = StringBuilder()
-        sb.appendLine("# AuraTune Hi-Fi Android Export")
+        sb.appendLine("# CrestEQ Android Export")
         sb.appendLine("# Profile: ${profile.name}")
         sb.appendLine("Preamp: ${"%.2f".format(pre)} dB")
         profile.bands.forEachIndexed { i, b ->

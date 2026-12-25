@@ -97,7 +97,7 @@ export const FirPanel: React.FC<FirPanelProps> = ({
               onChange={(e) => onUpdateFir({ enabled: e.target.checked }, true)}
             />
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <Waves size={14} color="#38d9f5" />
+              <Waves size={14} color="var(--accent-cyan)" />
               实时分段 FFT 卷积引擎 (64-bit)
             </span>
           </label>
@@ -156,8 +156,8 @@ export const FirPanel: React.FC<FirPanelProps> = ({
             gap: 8,
             padding: 8,
             borderRadius: 6,
-            background: '#0b0e15',
-            border: '1px solid var(--border-subtle)',
+            background: 'var(--bg-input)',
+            border: '1px solid var(--border-hairline)',
           }}
         >
           <div>
@@ -166,8 +166,8 @@ export const FirPanel: React.FC<FirPanelProps> = ({
               <span className="mono">{irSummary.loaded ? `${irSummary.length_samples} taps · ${irSummary.duration_ms}ms` : '未加载'}</span>
             </div>
             <svg viewBox="0 0 320 80" style={{ width: '100%', height: 68 }}>
-              <line x1="0" y1="40" x2="320" y2="40" stroke="rgba(255,255,255,0.1)" />
-              {wfPath && <path d={wfPath} fill="none" stroke="#f5b851" strokeWidth="1.4" />}
+              <line x1="0" y1="40" x2="320" y2="40" stroke="var(--border-subtle)" />
+              {wfPath && <path d={wfPath} fill="none" stroke="var(--accent-gold)" strokeWidth="1.4" />}
             </svg>
           </div>
           <div>
@@ -176,8 +176,8 @@ export const FirPanel: React.FC<FirPanelProps> = ({
               <span className="mono">{irSummary.loaded ? `Auto ${irSummary.auto_gain_db > 0 ? '+' : ''}${irSummary.auto_gain_db}dB` : '—'}</span>
             </div>
             <svg viewBox="0 0 320 80" style={{ width: '100%', height: 68 }}>
-              <line x1="0" y1="40" x2="320" y2="40" stroke="rgba(255,255,255,0.14)" strokeDasharray="3 3" />
-              {specPath && <path d={specPath} fill="none" stroke="#38d9f5" strokeWidth="1.5" />}
+              <line x1="0" y1="40" x2="320" y2="40" stroke="var(--border-subtle)" strokeDasharray="3 3" />
+              {specPath && <path d={specPath} fill="none" stroke="var(--accent-cyan)" strokeWidth="1.5" />}
             </svg>
           </div>
         </div>
@@ -237,7 +237,7 @@ export const FirPanel: React.FC<FirPanelProps> = ({
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10, justifyContent: 'space-between' }}>
         <div style={{ display: 'grid', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
-            <AudioWaveform size={15} color="#f5b851" />
+            <AudioWaveform size={15} color="var(--accent-gold)" />
             PEQ → FIR 脉冲响应生成器 (.wav)
           </div>
           <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)' }}>
@@ -296,7 +296,7 @@ export const FirPanel: React.FC<FirPanelProps> = ({
           className="btn btn-gold"
           style={{ textDecoration: 'none', height: 34 }}
           href={`/api/peq/export/fir-wav?taps=${exportTaps}&phase=${exportPhase}&fs=${sampleRate}`}
-          download={`AuraTune_FIR_${exportPhase}_${exportTaps}taps_${sampleRate}Hz.wav`}
+          download={`CrestEQ_FIR_${exportPhase}_${exportTaps}taps_${sampleRate}Hz.wav`}
         >
           <Download size={14} />
           生成并下载 32-bit FIR .wav

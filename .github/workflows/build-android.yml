@@ -40,20 +40,20 @@ jobs:
             -keypass auratune2026 \
             -alias auratune \
             -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=AuraTune HiFi, OU=Acoustics, O=AuraTune, L=Shanghai, C=CN"
+            -dname "CN=CrestEQ, OU=Acoustics, O=CrestEQ, L=Shanghai, C=CN"
           export AURATUNE_KEYSTORE_PATH="$(pwd)/auratune-release.jks"
           gradle assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk AuraTune-Android-v1.0.0.apk
+          cp app/build/outputs/apk/release/app-release.apk CrestEQ-Android-v2.0.0.apk
 
       - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AuraTune-Android-APK
-          path: android/AuraTune-Android-v1.0.0.apk
+          name: CrestEQ-Android-APK
+          path: android/CrestEQ-Android-v2.0.0.apk
 
       - name: Attach APK to GitHub Release (on android-v* tag)
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload "${{ github.ref_name }}" android/AuraTune-Android-v1.0.0.apk --clobber
+          gh release upload "${{ github.ref_name }}" android/CrestEQ-Android-v2.0.0.apk --clobber

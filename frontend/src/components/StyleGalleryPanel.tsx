@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Flame, Headphones, Palette, Plus, Search, Trash2 } from 'lucide-react';
-import type { DspProfile, SavedPreset } from '../types';
+import { Flame, Headphones, Plus, Search, Sparkles, Trash2 } from 'lucide-react';
+import type { DspProfile, PeqConfig, SavedPreset } from '../types';
 
 interface StyleGalleryPanelProps {
   presets: SavedPreset[];
@@ -12,13 +12,61 @@ interface StyleGalleryPanelProps {
 }
 
 const FILTER_GROUPS = [
-  { id: 'all', label: '全部风格' },
-  { id: 'vocal', label: '人声 / 流行 / ACG', match: ['流行', '女声', 'ACG', '男声', '民谣', '爵士'] },
-  { id: 'energy', label: '电音 / 摇滚 / 低音', match: ['电音', 'Hip-Hop', '摇滚', '金属', 'Live'] },
-  { id: 'stage', label: '声场 / 古典 / 复古', match: ['古典', '原声', '器乐', '轻音乐', '复古', 'Lo-Fi'] },
+  { id: 'all', label: '全部' },
+  { id: 'pure', label: '纯净无胆' },
+  { id: 'vocal', label: '人声 / ACG', match: ['流行', '女声', 'ACG', '男声', '民谣', '爵士'] },
+  { id: 'energy', label: '电音 / 摇滚', match: ['电音', 'Hip-Hop', '摇滚', '金属', 'Live'] },
+  { id: 'stage', label: '声场 / 器乐', match: ['古典', '原声', '器乐', '轻音乐', '复古', 'Lo-Fi'] },
   { id: 'game', label: 'FPS / 影院', match: ['FPS', '电影', '3A'] },
   { id: 'ref', label: '监听 / 护耳', match: ['监听', '原味', '深夜', '护耳'] },
 ];
+
+const SPARK_FREQS = Array.from({ length: 42 }, (_, i) =>
+  Math.pow(10, Math.log10(20) + (i / 41) * (Math.log10(20000) - Math.log10(20)))
+);
+
+/** Compute a fast, accurate 20Hz-20kHz visual EQ silhouette SVG path for a preset card. */
+function buildMiniEqPath(peq: PeqConfig): { line: string; area: string } {
+  const W = 200;
+  const H = 34;
+  const MID = H / 2;
+  const RANGE_DB = 7.5;
+
+  const pts = SPARK_FREQS.map((f, idx) => {
+    let db = 0;
+    if (peq.enabled) {
+      for (const b of peq.bands) {
+        if (!b.enabled) continue;
+        const fc = Math.max(10, b.freq);
+        const q = Math.max(0.25, b.q);
+        const ratio = f / fc;
+        if (b.filter_type === 'PK') {
+          const x = q * (ratio - 1 / ratio);
+          db += b.gain / Math.sqrt(1 + x * x);
+        } else if (b.filter_type === 'LSQ') {
+          db += b.gain / (1 + Math.pow(ratio, 2.2 * Math.max(0.55, q)));
+        } else if (b.filter_type === 'HSQ') {
+          db += b.gain / (1 + Math.pow(1 / ratio, 2.2 * Math.max(0.55, q)));
+        } else if (b.filter_type === 'NO') {
+          const x = q * (ratio - 1 / ratio);
+          db -= 9 / (1 + x * x);
+        } else if (b.filter_type === 'LPQ') {
+          db -= 6 * Math.log2(1 + ratio * ratio);
+        } else if (b.filter_type === 'HPQ') {
+          db -= 6 * Math.log2(1 + 1 / (ratio * ratio));
+        }
+      }
+    }
+    const clamped = Math.max(-RANGE_DB, Math.min(RANGE_DB, db));
+    const x = (idx / (SPARK_FREQS.length - 1)) * W;
+    const y = MID - (clamped / RANGE_DB) * (MID - 3.5);
+    return [x, y] as const;
+  });
+
+  const line = pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  const area = `M0,${MID} ${pts.map(([x, y]) => `L${x.toFixed(1)},${y.toFixed(1)}`).join(' ')} L${W},${MID} Z`;
+  return { line, area };
+}
 
 export const StyleGalleryPanel: React.FC<StyleGalleryPanelProps> = ({
   presets,
@@ -36,11 +84,13 @@ export const StyleGalleryPanel: React.FC<StyleGalleryPanelProps> = ({
   const [newDesc, setNewDesc] = useState('');
 
   const otherSlot: 'A' | 'B' = activeSlot === 'A' ? 'B' : 'A';
+  const pureCount = useMemo(() => presets.filter((p) => !p.profile.tube.enabled).length, [presets]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const grp = FILTER_GROUPS.find((g) => g.id === group);
     return presets.filter((p) => {
+      if (group === 'pure' && p.profile.tube.enabled) return false;
       const cat = p.category || p.profile.category || '';
       const desc = p.description || p.profile.description || '';
       if (grp && grp.match && !grp.match.some((kw) => cat.includes(kw) || p.name.includes(kw))) {
@@ -55,10 +105,18 @@ export const StyleGalleryPanel: React.FC<StyleGalleryPanelProps> = ({
     });
   }, [presets, group, query]);
 
+  const curvesById = useMemo(() => {
+    const map: Record<string, { line: string; area: string }> = {};
+    for (const p of presets) {
+      map[p.id] = buildMiniEqPath(p.profile.peq);
+    }
+    return map;
+  }, [presets]);
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 9, height: '100%' }}>
-      {/* Filter & Search Bar */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, height: '100%', minWidth: 0 }}>
+      {/* Clean Filter & Search Toolbar */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
         <div className="segmented" role="tablist" aria-label="风格分类筛选">
           {FILTER_GROUPS.map((g) => (
             <button
@@ -67,7 +125,7 @@ export const StyleGalleryPanel: React.FC<StyleGalleryPanelProps> = ({
               className={group === g.id ? 'active' : ''}
               onClick={() => setGroup(g.id)}
             >
-              {g.label}
+              {g.id === 'pure' ? `${g.label} (${pureCount})` : g.label}
             </button>
           ))}
         </div>
@@ -76,14 +134,14 @@ export const StyleGalleryPanel: React.FC<StyleGalleryPanelProps> = ({
           <div style={{ position: 'relative' }}>
             <Search
               size={12}
-              style={{ position: 'absolute', left: 8, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}
+              style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}
             />
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜索风格..."
-              style={{ width: 145, paddingLeft: 24, height: 28 }}
+              style={{ width: 144, paddingLeft: 26, height: 28 }}
             />
           </div>
           <button
@@ -124,7 +182,7 @@ export const StyleGalleryPanel: React.FC<StyleGalleryPanelProps> = ({
             type="text"
             value={newCat}
             onChange={(e) => setNewCat(e.target.value)}
-            placeholder="标签（如：流行 / 人声）"
+            placeholder="分类标签（如：流行 / 人声）"
           />
           <input
             type="text"
@@ -135,35 +193,38 @@ export const StyleGalleryPanel: React.FC<StyleGalleryPanelProps> = ({
           <button type="submit" className="btn btn-sm btn-gold">
             保存
           </button>
-          <button type="button" className="btn btn-sm" onClick={() => setCreating(false)}>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setCreating(false)}>
             取消
           </button>
         </form>
       )}
 
-      {/* Style Preset Card Grid */}
+      {/* Gallery Grid with Live Mini-EQ Frequency Curves */}
       <div
         className="scroller"
         style={{
           overflowY: 'auto',
+          overflowX: 'hidden',
           flex: 1,
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(265px, 1fr))',
-          gap: 8,
+          gridTemplateColumns: 'repeat(auto-fill, minmax(226px, 1fr))',
+          gap: 9,
           alignContent: 'start',
           paddingRight: 2,
+          minWidth: 0,
         }}
       >
         {filtered.map((preset) => {
           const prof = preset.profile;
           const isCurrent = activeProfile.name === preset.name;
-          const cat = preset.category || prof.category || 'Hi-Fi 风格';
+          const cat = preset.category || prof.category || 'Hi-Fi';
           const desc = preset.description || prof.description || '点击立即无爆音切换至当前槽位';
-          const activeBands = prof.peq.bands.filter((b) => b.enabled).length;
+          const curve = curvesById[preset.id];
 
           return (
             <div
               key={preset.id}
+              className={`style-card ${isCurrent ? 'active' : ''}`}
               onClick={() => onApplyToSlot(preset, activeSlot)}
               role="button"
               tabIndex={0}
@@ -173,72 +234,102 @@ export const StyleGalleryPanel: React.FC<StyleGalleryPanelProps> = ({
                   onApplyToSlot(preset, activeSlot);
                 }
               }}
-              style={{
-                padding: '10px 11px',
-                borderRadius: 8,
-                border: `1px solid ${isCurrent ? 'var(--border-gold)' : 'var(--border-subtle)'}`,
-                background: isCurrent
-                  ? 'linear-gradient(135deg, rgba(245,184,81,0.16), rgba(56,217,245,0.06))'
-                  : 'var(--bg-card)',
-                cursor: 'pointer',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-                transition: 'border-color 0.14s ease, background-color 0.14s ease',
-              }}
             >
+              {/* Title + Quiet Acoustic Character Pill */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                 <span
                   style={{
-                    fontWeight: 700,
+                    fontWeight: 650,
                     fontSize: 12.5,
-                    color: isCurrent ? 'var(--accent-gold)' : 'var(--text-primary)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
+                    color: isCurrent ? 'var(--accent-gold-bright)' : 'var(--text-primary)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
                   }}
                 >
-                  <Palette size={12} color={isCurrent ? '#f5b851' : '#98a4b8'} />
                   {preset.name}
                 </span>
-                <span className={`badge ${isCurrent ? 'badge-gold' : ''}`} style={{ flexShrink: 0, fontSize: 10 }}>
-                  {cat}
+                <span
+                  className={`badge ${isCurrent ? 'badge-gold' : ''}`}
+                  style={{ flexShrink: 0, fontSize: 10, padding: '1px 6px' }}
+                >
+                  {cat.split('/')[0].trim()}
                 </span>
               </div>
 
-              <p style={{ margin: 0, fontSize: 11.2, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+              {/* Live Mini-EQ Acoustic Silhouette */}
+              <svg
+                viewBox="0 0 200 34"
+                aria-hidden="true"
+                style={{
+                  width: '100%',
+                  height: 32,
+                  borderRadius: 6,
+                  background: 'var(--bg-input)',
+                  border: '1px solid var(--border-hairline)',
+                }}
+              >
+                <line x1="0" y1="17" x2="200" y2="17" stroke="var(--border-subtle)" strokeDasharray="2 3" />
+                {curve && (
+                  <>
+                    <path
+                      d={curve.area}
+                      fill={isCurrent ? 'var(--accent-gold-dim)' : 'var(--border-hairline)'}
+                    />
+                    <path
+                      d={curve.line}
+                      fill="none"
+                      stroke={isCurrent ? 'var(--accent-gold-bright)' : 'var(--text-muted)'}
+                      strokeWidth={isCurrent ? '1.8' : '1.35'}
+                      strokeLinejoin="round"
+                    />
+                  </>
+                )}
+              </svg>
+
+              {/* Concise Listening Note */}
+              <p
+                style={{
+                  margin: 0,
+                  fontSize: 11,
+                  color: 'var(--text-secondary)',
+                  lineHeight: 1.45,
+                  display: '-webkit-box',
+                  WebkitLineClamp: 2,
+                  WebkitBoxOrient: 'vertical',
+                  overflow: 'hidden',
+                }}
+              >
                 {desc}
               </p>
 
+              {/* Quiet Footer: Signature Traits + Hover Actions */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 'auto', paddingTop: 2 }}>
-                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                  <span className="badge mono" style={{ fontSize: 9.8 }}>
-                    PEQ {activeBands}段
-                  </span>
-                  {prof.tube.enabled && (
-                    <span className="badge" style={{ fontSize: 9.8, color: '#fb923c', borderColor: 'rgba(249,115,22,0.4)' }}>
-                      <Flame size={9} />
-                      胆味
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, color: 'var(--text-muted)' }}>
+                  {prof.tube.enabled ? (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: 'var(--accent-amber)' }}>
+                      <Flame size={10} />
+                      暖胆
+                    </span>
+                  ) : (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: 'var(--accent-emerald)' }}>
+                      <Sparkles size={10} />
+                      纯净无胆
                     </span>
                   )}
                   {prof.crossfeed.enabled && (
-                    <span className="badge badge-cyan" style={{ fontSize: 9.8 }}>
-                      <Headphones size={9} />
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: 'var(--accent-cyan)' }}>
+                      <Headphones size={10} />
                       BS2B
-                    </span>
-                  )}
-                  {prof.spatial.stereo_width > 1.03 && (
-                    <span className="badge badge-emerald mono" style={{ fontSize: 9.8 }}>
-                      声场 {Math.round(prof.spatial.stereo_width * 100)}%
                     </span>
                   )}
                 </div>
 
-                <div style={{ display: 'flex', gap: 4 }}>
+                <div className="style-hover-actions" style={{ display: 'flex', gap: 4 }}>
                   <button
                     type="button"
-                    className="btn btn-sm"
-                    style={{ height: 22, padding: '0 6px', fontSize: 10.5 }}
+                    className="btn btn-sm btn-ghost"
+                    style={{ minHeight: 22, padding: '0 6px', fontSize: 10.5 }}
                     title={`载入到 Slot ${otherSlot} 以便与当前槽位 A/B 对比`}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -249,8 +340,8 @@ export const StyleGalleryPanel: React.FC<StyleGalleryPanelProps> = ({
                   </button>
                   <button
                     type="button"
-                    className="btn btn-sm"
-                    style={{ height: 22, padding: '0 5px' }}
+                    className="btn btn-sm btn-ghost"
+                    style={{ minHeight: 22, padding: '0 5px' }}
                     aria-label={`删除风格 ${preset.name}`}
                     title="删除此预设"
                     onClick={(e) => {
@@ -258,7 +349,7 @@ export const StyleGalleryPanel: React.FC<StyleGalleryPanelProps> = ({
                       onDeletePreset(preset.id);
                     }}
                   >
-                    <Trash2 size={10} />
+                    <Trash2 size={11} />
                   </button>
                 </div>
               </div>
